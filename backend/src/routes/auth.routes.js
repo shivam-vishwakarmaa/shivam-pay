@@ -13,47 +13,8 @@ const getSecretKey = () => {
   return process.env.JWT_SECRET;
 };
 
-// Helper: Secure Email Sender / Zero-Config Dev Log for OTP verification
-const sendEmailOtp = async (toEmail, toName, otpCode) => {
-  try {
-    const nodemailer = require("nodemailer");
-    if (process.env.SMTP_HOST && process.env.SMTP_USER) {
-      const transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
-        port: Number(process.env.SMTP_PORT) || 587,
-        secure: Number(process.env.SMTP_PORT) === 465,
-        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-      });
-      await transporter.sendMail({
-        from: `"ShivamPay Security" <${process.env.SMTP_USER}>`,
-        to: toEmail,
-        subject: "🔒 Your ShivamPay Verification Code",
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 450px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; color: #1a1a2e;">
-            <h2 style="margin-top:0; color: #1a1a2e;">ShivamPay Verification</h2>
-            <p>Hello <b>${toName || "User"}</b>,</p>
-            <p>You requested a verification code to reset your password or security PIN. Here is your one-time code:</p>
-            <div style="background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 8px; font-size: 28px; font-weight: bold; text-align: center; letter-spacing: 6px; padding: 16px 0; margin: 20px 0; color: #171717; font-family: monospace;">
-              ${otpCode}
-            </div>
-            <p style="font-size: 13px; color: #6c757d;">This code will expire in <b>10 minutes</b>. If you did not request this, please ignore this email.</p>
-          </div>
-        `
-      });
-      return { sent: true, mode: "SMTP" };
-    } else {
-      // Zero-config dev/demo fallback so tests and live previews work without locking out user!
-      console.log("-----------------------------------------");
-      console.log(`[EMAIL DEV MODE] To: ${toEmail} | OTP CODE: ${otpCode}`);
-      console.log("-----------------------------------------");
-      return { sent: true, mode: "DEV_LOG", demoOtp: otpCode };
-    }
-  } catch (err) {
-    console.error("Nodemailer sending failed, falling back to console log:", err.message);
-    console.log(`[EMERGENCY LOG] OTP for ${toEmail} is ${otpCode}`);
-    return { sent: true, mode: "DEV_LOG", demoOtp: otpCode };
-  }
-};
+const { sendEmailOtp } = require("../utils/emailService");
+
 
 const registerSchema = z.object({
   name: z.string().min(1, "Name is required"),

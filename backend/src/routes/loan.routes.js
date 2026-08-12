@@ -9,6 +9,7 @@ const Transaction = require('../models/Transaction.model');
 const Notification = require('../models/Notification.model');
 const { runEmiDeductionEngine } = require('../cron/emiCron');
 const { getCreditLimit } = require('../utils/creditLimit');
+const { sendPromissoryNoteEmail } = require('../utils/emailService');
 
 // Get all loans involving current user (as lender or borrower)
 router.get('/my-loans', authMiddleware, async (req, res) => {
@@ -196,6 +197,9 @@ router.post('/accept/:id', authMiddleware, pinLimiter, async (req, res) => {
             status: 'SUCCESS',
             referenceId: refId
         });
+
+        // Send Digital Promissory Note asynchronously
+        sendPromissoryNoteEmail(lender, borrower, loan).catch(err => console.error('Background note email failed:', err));
 
         await Notification.create({
             userId: borrower._id,
