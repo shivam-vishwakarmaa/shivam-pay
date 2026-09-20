@@ -10,6 +10,7 @@ const Notification = require('../models/Notification.model');
 const { runEmiDeductionEngine } = require('../cron/emiCron');
 const { getCreditLimit } = require('../utils/creditLimit');
 const { sendPromissoryNoteEmail } = require('../utils/emailService');
+const { runInTransaction, InsufficientFundsError, StateConflictError } = require('../utils/transactionRunner');
 
 // Get all loans involving current user (as lender or borrower)
 router.get('/my-loans', authMiddleware, async (req, res) => {
@@ -167,55 +168,87 @@ router.post('/accept/:id', authMiddleware, pinLimiter, async (req, res) => {
             return res.status(400).json({ success: false, message: `Lender (${lender.name}) has insufficient funds in wallet to disburse this loan.` });
         }
 
-        const updatedLender = await User.findOneAndUpdate(
-            { _id: loan.lenderId, bankbalance: { $gte: loan.principalAmount } },
-            { $inc: { bankbalance: -loan.principalAmount } },
-            { new: true }
-        );
+        const refId = `LOAN-${Date.now()}-${Math.floor(Math.random()*1000)}`;
 
-        if (!updatedLender) {
-            return res.status(400).json({ success: false, message: "Lender funds insufficient at exact disbursement execution time." });
+        let activatedLoan;
+        try {
+            activatedLoan = await runInTransaction(async (session) => {
+                // Compare-and-swap on the state machine field itself: only one
+                // concurrent /accept call can flip PENDING -> ACTIVE. A second
+                // simultaneous request (e.g. an accidental double-click) sees
+                // matchedCount 0 here and aborts cleanly instead of disbursing twice.
+                const claimedLoan = await Loan.findOneAndUpdate(
+                    { _id: loan._id, status: 'PENDING' },
+                    { $set: { status: 'ACTIVE' } },
+                    { new: true, session }
+                );
+                if (!claimedLoan) {
+                    throw new StateConflictError('Loan proposal has already been processed');
+                }
+
+                const updatedLender = await User.findOneAndUpdate(
+                    { _id: loan.lenderId, bankbalance: { $gte: loan.principalAmount } },
+                    { $inc: { bankbalance: -loan.principalAmount } },
+                    { new: true, session }
+                );
+                if (!updatedLender) {
+                    throw new InsufficientFundsError('Lender funds insufficient at exact disbursement execution time.');
+                }
+
+                await User.findByIdAndUpdate(
+                    loan.borrowerId,
+                    { $inc: { bankbalance: loan.principalAmount } },
+                    { session }
+                );
+
+                await Transaction.create([{
+                    senderId: lender._id,
+                    senderName: lender.name || lender.username,
+                    senderUpiId: lender.username,
+                    receiverId: borrower._id,
+                    receiverName: borrower.name || borrower.username,
+                    receiverUpiId: borrower.username,
+                    amount: loan.principalAmount,
+                    type: 'LOAN_DISBURSEMENT',
+                    category: 'Loan Disbursement',
+                    description: `Principal disbursement for Loan #${loan._id.toString().slice(-6)}`,
+                    status: 'SUCCESS',
+                    referenceId: refId
+                }], { session });
+
+                await Notification.create([
+                    {
+                        userId: borrower._id,
+                        title: "💰 Loan Disbursed Successfully!",
+                        message: `₹${loan.principalAmount} has been credited to your ShivamPay account from ${lender.name}. Your monthly automated EMI is ₹${loan.emiAmount}.`,
+                        type: "LOAN_DISBURSEMENT"
+                    },
+                    {
+                        userId: lender._id,
+                        title: "🤝 Loan Activated",
+                        message: `You have disbursed ₹${loan.principalAmount} to ${borrower.name}. Monthly automated EMI of ₹${loan.emiAmount} scheduled for day ${loan.deductionDayOfMonth} of every month.`,
+                        type: "LOAN_DISBURSEMENT"
+                    }
+                ], { session, ordered: true });
+
+                return claimedLoan;
+            });
+        } catch (err) {
+            if (err instanceof StateConflictError) {
+                return res.status(400).json({ success: false, message: err.message });
+            }
+            if (err instanceof InsufficientFundsError) {
+                return res.status(400).json({ success: false, message: err.message });
+            }
+            throw err;
         }
 
-        await User.findByIdAndUpdate(loan.borrowerId, { $inc: { bankbalance: loan.principalAmount } });
+        // Side effects with no place in a DB transaction (external SMTP call)
+        // happen only after the transaction has committed, so we never email a
+        // promissory note for a disbursement that got rolled back.
+        sendPromissoryNoteEmail(lender, borrower, activatedLoan).catch(err => console.error('Background note email failed:', err));
 
-        loan.status = 'ACTIVE';
-        await loan.save();
-
-        const refId = `LOAN-${Date.now()}-${Math.floor(Math.random()*1000)}`;
-        await Transaction.create({
-            senderId: lender._id,
-            senderName: lender.name || lender.username,
-            senderUpiId: lender.username,
-            receiverId: borrower._id,
-            receiverName: borrower.name || borrower.username,
-            receiverUpiId: borrower.username,
-            amount: loan.principalAmount,
-            type: 'LOAN_DISBURSEMENT',
-            category: 'Loan Disbursement',
-            description: `Principal disbursement for Loan #${loan._id.toString().slice(-6)}`,
-            status: 'SUCCESS',
-            referenceId: refId
-        });
-
-        // Send Digital Promissory Note asynchronously
-        sendPromissoryNoteEmail(lender, borrower, loan).catch(err => console.error('Background note email failed:', err));
-
-        await Notification.create({
-            userId: borrower._id,
-            title: "💰 Loan Disbursed Successfully!",
-            message: `₹${loan.principalAmount} has been credited to your ShivamPay account from ${lender.name}. Your monthly automated EMI is ₹${loan.emiAmount}.`,
-            type: "LOAN_DISBURSEMENT"
-        });
-
-        await Notification.create({
-            userId: lender._id,
-            title: "🤝 Loan Activated",
-            message: `You have disbursed ₹${loan.principalAmount} to ${borrower.name}. Monthly automated EMI of ₹${loan.emiAmount} scheduled for day ${loan.deductionDayOfMonth} of every month.`,
-            type: "LOAN_DISBURSEMENT"
-        });
-
-        res.json({ success: true, message: 'Loan activated and funds disbursed atomically!', loan });
+        res.json({ success: true, message: 'Loan activated and funds disbursed atomically!', loan: activatedLoan });
     } catch (err) {
         console.error("Loan accept error:", err);
         res.status(500).json({ success: false, message: "Loan processing failed due to internal server error." });
@@ -277,66 +310,97 @@ router.post('/foreclose/:id', authMiddleware, pinLimiter, async (req, res) => {
         const foreclosureAmount = Number(loan.remainingAmount);
 
         if (borrower.bankbalance < foreclosureAmount) {
-            return res.status(400).json({ 
-                success: false, 
-                message: `Insufficient balance to foreclose loan. You need ₹${foreclosureAmount.toFixed(2)} but currently have ₹${borrower.bankbalance.toFixed(2)}.` 
+            return res.status(400).json({
+                success: false,
+                message: `Insufficient balance to foreclose loan. You need ₹${foreclosureAmount.toFixed(2)} but currently have ₹${borrower.bankbalance.toFixed(2)}.`
             });
         }
 
-        const updatedBorrower = await User.findOneAndUpdate(
-            { _id: loan.borrowerId, bankbalance: { $gte: foreclosureAmount } },
-            { $inc: { bankbalance: -foreclosureAmount } },
-            { new: true }
-        );
-
-        if (!updatedBorrower) {
-            return res.status(400).json({ success: false, message: "Insufficient balance at exact foreclosure execution time." });
-        }
-
-        await User.findByIdAndUpdate(loan.lenderId, { $inc: { bankbalance: foreclosureAmount } });
-
-        loan.status = 'FORECLOSED';
-        loan.remainingAmount = 0;
-        loan.remainingInstallments = 0;
-        await loan.save();
-
-        if (!loan.hadOverdue) {
-            borrower.trustScore = Math.min(100, (borrower.trustScore || 50) + 5);
-            borrower.completedLoansAsBorrower = (borrower.completedLoansAsBorrower || 0) + 1;
-            await borrower.save();
-        }
-
         const refId = `FORECLOSE-${Date.now()}-${Math.floor(Math.random()*1000)}`;
-        await Transaction.create({
-            senderId: borrower._id,
-            senderName: borrower.name || borrower.username,
-            senderUpiId: borrower.username,
-            receiverId: lender._id,
-            receiverName: lender.name || lender.username,
-            receiverUpiId: lender.username,
-            amount: foreclosureAmount,
-            type: 'LOAN_FORECLOSURE',
-            category: 'Foreclosure',
-            description: `Full prepayment and closure of Loan #${loan._id.toString().slice(-6)} (0 closure fees)`,
-            status: 'SUCCESS',
-            referenceId: refId
-        });
 
-        await Notification.create({
-            userId: borrower._id,
-            title: "🎉 Loan Foreclosed Successfully!",
-            message: `You paid the complete remaining balance of ₹${foreclosureAmount.toFixed(2)} for Loan #${loan._id.toString().slice(-6)}. All future EMIs are terminated.`,
-            type: "GENERAL"
-        });
+        let foreclosedLoan;
+        try {
+            foreclosedLoan = await runInTransaction(async (session) => {
+                // CAS guard: only a loan still in ACTIVE/OVERDUE can be claimed for
+                // foreclosure, closing the race between a double-submitted
+                // foreclosure request and a same-day EMI cron tick on the same loan.
+                const claimedLoan = await Loan.findOneAndUpdate(
+                    { _id: loan._id, status: { $in: ['ACTIVE', 'OVERDUE'] } },
+                    { $set: { status: 'FORECLOSED', remainingAmount: 0, remainingInstallments: 0 } },
+                    { new: true, session }
+                );
+                if (!claimedLoan) {
+                    throw new StateConflictError('Loan cannot be foreclosed at this status.');
+                }
 
-        await Notification.create({
-            userId: lender._id,
-            title: "💵 Loan Settled & Foreclosed",
-            message: `${borrower.name} has settled and foreclosed their loan completely by paying ₹${foreclosureAmount.toFixed(2)}.`,
-            type: "GENERAL"
-        });
+                const updatedBorrower = await User.findOneAndUpdate(
+                    { _id: loan.borrowerId, bankbalance: { $gte: foreclosureAmount } },
+                    { $inc: { bankbalance: -foreclosureAmount } },
+                    { new: true, session }
+                );
+                if (!updatedBorrower) {
+                    throw new InsufficientFundsError('Insufficient balance at exact foreclosure execution time.');
+                }
 
-        res.json({ success: true, message: 'Loan foreclosed successfully with zero additional fees!', loan });
+                await User.findByIdAndUpdate(
+                    loan.lenderId,
+                    { $inc: { bankbalance: foreclosureAmount } },
+                    { session }
+                );
+
+                if (!loan.hadOverdue) {
+                    // trustScore is clamped at 100, so this is a read-then-write
+                    // (not a raw $inc) — still inside the same transaction/session,
+                    // so it commits or rolls back together with everything else here.
+                    const freshBorrower = await User.findById(borrower._id).session(session);
+                    freshBorrower.trustScore = Math.min(100, (freshBorrower.trustScore || 50) + 5);
+                    freshBorrower.completedLoansAsBorrower = (freshBorrower.completedLoansAsBorrower || 0) + 1;
+                    await freshBorrower.save({ session });
+                }
+
+                await Transaction.create([{
+                    senderId: borrower._id,
+                    senderName: borrower.name || borrower.username,
+                    senderUpiId: borrower.username,
+                    receiverId: lender._id,
+                    receiverName: lender.name || lender.username,
+                    receiverUpiId: lender.username,
+                    amount: foreclosureAmount,
+                    type: 'LOAN_FORECLOSURE',
+                    category: 'Foreclosure',
+                    description: `Full prepayment and closure of Loan #${loan._id.toString().slice(-6)} (0 closure fees)`,
+                    status: 'SUCCESS',
+                    referenceId: refId
+                }], { session });
+
+                await Notification.create([
+                    {
+                        userId: borrower._id,
+                        title: "🎉 Loan Foreclosed Successfully!",
+                        message: `You paid the complete remaining balance of ₹${foreclosureAmount.toFixed(2)} for Loan #${loan._id.toString().slice(-6)}. All future EMIs are terminated.`,
+                        type: "GENERAL"
+                    },
+                    {
+                        userId: lender._id,
+                        title: "💵 Loan Settled & Foreclosed",
+                        message: `${borrower.name} has settled and foreclosed their loan completely by paying ₹${foreclosureAmount.toFixed(2)}.`,
+                        type: "GENERAL"
+                    }
+                ], { session, ordered: true });
+
+                return claimedLoan;
+            });
+        } catch (err) {
+            if (err instanceof StateConflictError) {
+                return res.status(400).json({ success: false, message: err.message });
+            }
+            if (err instanceof InsufficientFundsError) {
+                return res.status(400).json({ success: false, message: err.message });
+            }
+            throw err;
+        }
+
+        res.json({ success: true, message: 'Loan foreclosed successfully with zero additional fees!', loan: foreclosedLoan });
     } catch (err) {
         console.error("Foreclosure error:", err);
         res.status(500).json({ success: false, message: "Foreclosure transaction failed due to server error." });

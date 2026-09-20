@@ -7,10 +7,11 @@ const Transaction = require("../models/Transaction.model");
 const Notification = require("../models/Notification.model");
 const authMiddleware = require("../middlewares/auth.middleware");
 const { paymentLimiter } = require("../middlewares/rateLimiter.middleware");
+const { runInTransaction, InsufficientFundsError, isDuplicateKeyError } = require("../utils/transactionRunner");
 
 // Transfer money to another ShivamPay user (wallet-to-wallet)
 router.post("/payment", authMiddleware, paymentLimiter, async (req, res) => {
-  const { receiverIdentifier, amount, pin, description } = req.body;
+  const { receiverIdentifier, amount, pin, description, idempotencyKey } = req.body;
   const senderId = req.user.userId;
 
   if (!senderId || !receiverIdentifier || isNaN(amount) || amount <= 0) {
@@ -19,6 +20,23 @@ router.post("/payment", authMiddleware, paymentLimiter, async (req, res) => {
 
   if (!pin) {
     return res.status(400).json({ success: false, message: "Security PIN is required to authorize this transfer." });
+  }
+
+  // Idempotent replay: if the client already submitted this exact transfer
+  // (double-tap, or a retry after a dropped response) it will resend the same
+  // idempotencyKey. Return the original result instead of moving money twice.
+  if (idempotencyKey) {
+    const existing = await Transaction.findOne({ idempotencyKey });
+    if (existing) {
+      const senderNow = await User.findById(senderId).select("bankbalance");
+      return res.json({
+        success: true,
+        message: "Payment successful!",
+        transaction: existing,
+        newBalance: senderNow ? senderNow.bankbalance : undefined,
+        replay: true
+      });
+    }
   }
 
   const sender = await User.findById(senderId);
@@ -53,53 +71,63 @@ router.post("/payment", authMiddleware, paymentLimiter, async (req, res) => {
   const transferAmount = Number(amount);
 
   if (sender.bankbalance < transferAmount) {
-    return res.status(400).json({ 
-      success: false, 
-      message: `Insufficient balance. Your balance is ₹${sender.bankbalance.toFixed(2)} but you're trying to send ₹${transferAmount.toFixed(2)}. Please add money first.` 
+    return res.status(400).json({
+      success: false,
+      message: `Insufficient balance. Your balance is ₹${sender.bankbalance.toFixed(2)} but you're trying to send ₹${transferAmount.toFixed(2)}. Please add money first.`
     });
   }
 
+  // Everything above this line is a read-only pre-check, done outside the
+  // transaction to keep the transaction's write window (and therefore lock
+  // contention on the sender/receiver documents) as short as possible.
+  const refId = `TXN-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
   try {
-    const updatedSender = await User.findOneAndUpdate(
-      { _id: sender._id, bankbalance: { $gte: transferAmount } },
-      { $inc: { bankbalance: -transferAmount } },
-      { new: true }
-    );
+    const { txn, updatedSender } = await runInTransaction(async (session) => {
+      // Atomic compare-and-swap: only debits if the balance is still
+      // sufficient *at the moment this statement executes inside the
+      // transaction*, closing the race where two transfers read the same
+      // starting balance concurrently and both believe they can proceed.
+      const updatedSender = await User.findOneAndUpdate(
+        { _id: sender._id, bankbalance: { $gte: transferAmount } },
+        { $inc: { bankbalance: -transferAmount } },
+        { new: true, session }
+      );
 
-    if (!updatedSender) {
-      return res.status(400).json({ 
-        success: false, 
-        message: "Insufficient balance at transaction execution time. Transfer failed." 
-      });
-    }
+      if (!updatedSender) {
+        throw new InsufficientFundsError("Insufficient balance at transaction execution time. Transfer failed.");
+      }
 
-    const updatedReceiver = await User.findByIdAndUpdate(
-      receiver._id,
-      { $inc: { bankbalance: transferAmount } },
-      { new: true }
-    );
+      await User.findByIdAndUpdate(
+        receiver._id,
+        { $inc: { bankbalance: transferAmount } },
+        { session }
+      );
 
-    const refId = `TXN-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const txn = await Transaction.create({
-      senderId: sender._id,
-      senderName: sender.name || sender.username,
-      senderUpiId: sender.username,
-      receiverId: receiver._id,
-      receiverName: receiver.name || receiver.username,
-      receiverUpiId: receiver.username,
-      amount: transferAmount,
-      type: 'TRANSFER',
-      category: 'Peer Transfer',
-      description: description || `Transfer to ${receiver.name || receiver.username}`,
-      status: 'SUCCESS',
-      referenceId: refId
-    });
+      const [txn] = await Transaction.create([{
+        senderId: sender._id,
+        senderName: sender.name || sender.username,
+        senderUpiId: sender.username,
+        receiverId: receiver._id,
+        receiverName: receiver.name || receiver.username,
+        receiverUpiId: receiver.username,
+        amount: transferAmount,
+        type: 'TRANSFER',
+        category: 'Peer Transfer',
+        description: description || `Transfer to ${receiver.name || receiver.username}`,
+        status: 'SUCCESS',
+        referenceId: refId,
+        idempotencyKey: idempotencyKey || undefined
+      }], { session });
 
-    await Notification.create({
-      userId: receiver._id,
-      title: "Money Received!",
-      message: `₹${transferAmount.toFixed(2)} received from ${sender.name || sender.username}. Ref: ${refId}`,
-      type: "GENERAL"
+      await Notification.create([{
+        userId: receiver._id,
+        title: "Money Received!",
+        message: `₹${transferAmount.toFixed(2)} received from ${sender.name || sender.username}. Ref: ${refId}`,
+        type: "GENERAL"
+      }], { session });
+
+      return { txn, updatedSender };
     });
 
     res.json({
@@ -109,6 +137,25 @@ router.post("/payment", authMiddleware, paymentLimiter, async (req, res) => {
       newBalance: updatedSender.bankbalance
     });
   } catch (err) {
+    if (err instanceof InsufficientFundsError) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+    if (isDuplicateKeyError(err) && idempotencyKey) {
+      // Lost a race against another in-flight request carrying the same key;
+      // that request's transaction committed (this one was fully rolled
+      // back), so it is safe to hand back its result as if we'd won.
+      const existing = await Transaction.findOne({ idempotencyKey });
+      if (existing) {
+        const senderNow = await User.findById(senderId).select("bankbalance");
+        return res.json({
+          success: true,
+          message: "Payment successful!",
+          transaction: existing,
+          newBalance: senderNow ? senderNow.bankbalance : undefined,
+          replay: true
+        });
+      }
+    }
     console.error("Payment Error:", err);
     res.status(500).json({ success: false, message: "Transaction failed due to a system error. Please try again." });
   }

@@ -21,13 +21,19 @@ const connectDB = async () => {
         if (process.env.NODE_ENV !== 'production') {
             console.warn('⚠️ [LOCAL DEV WARNING] Attempting fallback to Zero-Configuration In-Memory MongoDB Engine for local testing...');
             try {
-                const { MongoMemoryServer } = require('mongodb-memory-server');
-                const mongoServer = await MongoMemoryServer.create({
-                    instance: { dbName: 'shivampay' }
+                // A single-node replica set, not a standalone MongoMemoryServer:
+                // multi-document session.withTransaction() calls require a replica
+                // set oplog to exist at all, even locally. Atlas gives you this by
+                // default (even on the free M0 tier); this fallback mirrors that
+                // so transactional code paths behave the same in dev as in prod.
+                const { MongoMemoryReplSet } = require('mongodb-memory-server');
+                const mongoServer = await MongoMemoryReplSet.create({
+                    replSet: { count: 1, storageEngine: 'wiredTiger' },
+                    instanceOpts: [{ dbName: 'shivampay' }]
                 });
                 const memoryUri = mongoServer.getUri();
                 await mongoose.connect(memoryUri);
-                console.log('🚀 [LOCAL DEV WARNING] In-Memory MongoDB Connected! Do not use this in production.');
+                console.log('🚀 [LOCAL DEV WARNING] In-Memory MongoDB (single-node replica set) Connected! Transactions enabled. Do not use this in production.');
             } catch (memErr) {
                 console.error('❌ Fatal: Failed to connect to any MongoDB engine:', memErr.message);
                 process.exit(1);

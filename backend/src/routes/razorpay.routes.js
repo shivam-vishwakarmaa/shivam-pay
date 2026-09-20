@@ -6,6 +6,7 @@ const Transaction = require("../models/Transaction.model");
 const Notification = require("../models/Notification.model");
 const authMiddleware = require("../middlewares/auth.middleware");
 const { paymentLimiter } = require("../middlewares/rateLimiter.middleware");
+const { runInTransaction, isDuplicateKeyError } = require("../utils/transactionRunner");
 
 // Safely initialize Razorpay (only if keys are configured)
 let razorpay = null;
@@ -114,6 +115,11 @@ router.post("/verify", authMiddleware, paymentLimiter, async (req, res) => {
       });
     }
 
+    // Fast-path check — a courtesy for the honest retry case, not the real
+    // guard. The real guard is the unique index on Transaction.referenceId:
+    // this findOne-then-create is a classic TOCTOU race (two concurrent
+    // verify calls for the same payment could both pass this check), so it
+    // cannot be trusted on its own to prevent double-crediting a wallet.
     const existing = await Transaction.findOne({ referenceId: razorpay_payment_id });
     if (existing) {
       return res.status(400).json({ success: false, message: "This payment reference has already been processed." });
@@ -125,36 +131,55 @@ router.post("/verify", authMiddleware, paymentLimiter, async (req, res) => {
     }
 
     const verifiedAmountRupees = Number(paymentData.amount) / 100;
-
-    const user = await User.findByIdAndUpdate(
-      req.user.userId,
-      { $inc: { bankbalance: verifiedAmountRupees } },
-      { new: true }
-    );
-    if (!user) return res.status(404).json({ success: false, message: "User account not found." });
-
     const refId = razorpay_payment_id;
-    await Transaction.create({
-      senderId: null,
-      senderName: "Razorpay Gateway",
-      senderUpiId: "razorpay@gateway",
-      receiverId: user._id,
-      receiverName: user.name || user.username,
-      receiverUpiId: `${user.username}@shivampay`,
-      amount: verifiedAmountRupees,
-      type: "WALLET_TOPUP",
-      category: "Wallet Top-Up",
-      description: `Verified top-up via Razorpay Gateway. Ref: ${refId}`,
-      status: "SUCCESS",
-      referenceId: refId,
-    });
 
-    await Notification.create({
-      userId: user._id,
-      title: "✅ Wallet Top-Up Successful!",
-      message: `₹${verifiedAmountRupees.toFixed(2)} has been added to your ShivamPay wallet. New balance: ₹${user.bankbalance.toFixed(2)}`,
-      type: "GENERAL",
-    });
+    let user;
+    try {
+      user = await runInTransaction(async (session) => {
+        const updatedUser = await User.findByIdAndUpdate(
+          req.user.userId,
+          { $inc: { bankbalance: verifiedAmountRupees } },
+          { new: true, session }
+        );
+        if (!updatedUser) {
+          throw new Error("User account not found.");
+        }
+
+        // The actual double-credit guard: referenceId is unique at the schema
+        // level, so if two requests for the same razorpay_payment_id race each
+        // other here, the loser's insert throws E11000 and its whole
+        // transaction (including the balance credit above) rolls back —
+        // the findOne() above only short-circuits the common case earlier.
+        await Transaction.create([{
+          senderId: null,
+          senderName: "Razorpay Gateway",
+          senderUpiId: "razorpay@gateway",
+          receiverId: updatedUser._id,
+          receiverName: updatedUser.name || updatedUser.username,
+          receiverUpiId: `${updatedUser.username}@shivampay`,
+          amount: verifiedAmountRupees,
+          type: "WALLET_TOPUP",
+          category: "Wallet Top-Up",
+          description: `Verified top-up via Razorpay Gateway. Ref: ${refId}`,
+          status: "SUCCESS",
+          referenceId: refId,
+        }], { session });
+
+        await Notification.create([{
+          userId: updatedUser._id,
+          title: "✅ Wallet Top-Up Successful!",
+          message: `₹${verifiedAmountRupees.toFixed(2)} has been added to your ShivamPay wallet. New balance: ₹${updatedUser.bankbalance.toFixed(2)}`,
+          type: "GENERAL",
+        }], { session });
+
+        return updatedUser;
+      });
+    } catch (err) {
+      if (isDuplicateKeyError(err)) {
+        return res.status(400).json({ success: false, message: "This payment reference has already been processed." });
+      }
+      throw err;
+    }
 
     res.json({
       success: true,

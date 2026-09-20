@@ -50,9 +50,16 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [isLocked, setIsLocked] = useState(false);
 
+  // Generates a fresh idempotency key per transfer attempt. If a submit is
+  // retried (dropped connection, accidental double-click) with the SAME key,
+  // the backend recognizes it as a replay of the same transfer instead of a
+  // new one and returns the original result rather than moving money twice.
+  const newIdempotencyKey = () =>
+    (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : `idem-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
   const [modal, setModal] = useState(null);
   const [modalData, setModalData] = useState(null);
-  const [sendForm, setSend] = useState({ receiverIdentifier: "", amount: "", pin: "", description: "" });
+  const [sendForm, setSend] = useState({ receiverIdentifier: "", amount: "", pin: "", description: "", idempotencyKey: newIdempotencyKey() });
   const [loanForm, setLoan] = useState({ partnerUsername: "", role: "LENDER", principalAmount: "", interestRate: "5", durationMonths: "6", deductionDayOfMonth: "5", remarks: "" });
   const [topupAmt, setTopup] = useState("");
   const [pinInput, setPin] = useState("");
@@ -102,7 +109,7 @@ export default function DashboardPage() {
       await axios.post(`${API}/transaction/payment`, sendForm, auth);
       setTxn({ s: "ok", m: `${fmt(sendForm.amount)} transferred successfully!` });
       fire(); loadAll();
-      setTimeout(() => { close(); setSend({ receiverIdentifier: "", amount: "", pin: "", description: "" }); }, 1500);
+      setTimeout(() => { close(); setSend({ receiverIdentifier: "", amount: "", pin: "", description: "", idempotencyKey: newIdempotencyKey() }); }, 1500);
     } catch (err) { setTxn({ s: "err", m: err.response?.data?.message || "Transfer failed." }); }
   };
 

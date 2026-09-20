@@ -4,6 +4,7 @@ const User = require('../models/User.model');
 const Loan = require('../models/Loan.model');
 const Transaction = require('../models/Transaction.model');
 const Notification = require('../models/Notification.model');
+const { runInTransaction } = require('../utils/transactionRunner');
 
 // Create a disposable Ethereal Mail transporter or simulated mailer for instant zero-cost email notifications
 let transporter = null;
@@ -108,109 +109,133 @@ async function runEmiDeductionEngine() {
             const emiAmount = Number(loan.emiAmount);
             const refId = `EMI-${Date.now()}-${Math.floor(Math.random()*10000)}`;
 
-            // Item 8: Atomic EMI debit via findOneAndUpdate with balance filter
-            const updatedBorrower = await User.findOneAndUpdate(
-                { _id: loan.borrowerId, bankbalance: { $gte: emiAmount } },
-                { $inc: { bankbalance: -emiAmount } },
-                { new: true }
-            );
+            // Each loan's EMI tick is one all-or-nothing transaction: the borrower
+            // debit, lender credit, loan schedule update, trust-score adjustment,
+            // and ledger row either all land together or none do. Without this,
+            // a crash mid-tick could leave a loan marked one installment ahead of
+            // what the borrower's balance actually reflects — the exact
+            // "money vanished into a partial write" failure mode this whole
+            // refactor exists to close, and it's worse here than in the two
+            // user-facing endpoints because nobody is watching a screen to retry it.
+            let outcome;
+            try {
+                outcome = await runInTransaction(async (session) => {
+                    // Item 8: Atomic EMI debit via findOneAndUpdate with balance filter
+                    const updatedBorrower = await User.findOneAndUpdate(
+                        { _id: loan.borrowerId, bankbalance: { $gte: emiAmount } },
+                        { $inc: { bankbalance: -emiAmount } },
+                        { new: true, session }
+                    );
 
-            if (updatedBorrower) {
-                const updatedLender = await User.findByIdAndUpdate(
-                    loan.lenderId,
-                    { $inc: { bankbalance: emiAmount } },
-                    { new: true }
-                );
+                    const freshLoan = await Loan.findById(loan._id).session(session);
+                    const freshBorrower = await User.findById(loan.borrowerId).session(session);
 
-                loan.remainingInstallments -= 1;
-                loan.remainingAmount = Math.max(0, loan.remainingAmount - emiAmount);
+                    if (updatedBorrower) {
+                        await User.findByIdAndUpdate(
+                            loan.lenderId,
+                            { $inc: { bankbalance: emiAmount } },
+                            { session }
+                        );
 
-                let completedJustNow = false;
-                if (loan.remainingInstallments <= 0 || loan.remainingAmount <= 1) {
-                    loan.status = 'COMPLETED';
-                    completedJustNow = true;
-                } else {
-                    loan.status = 'ACTIVE';
-                    const nextDate = new Date(loan.nextDueDate || now);
-                    nextDate.setMonth(nextDate.getMonth() + 1);
-                    loan.nextDueDate = nextDate;
-                }
-                await loan.save();
+                        freshLoan.remainingInstallments -= 1;
+                        freshLoan.remainingAmount = Math.max(0, freshLoan.remainingAmount - emiAmount);
 
-                // Update Borrower Trust Metrics (On-Time EMI)
-                borrower.trustScore = Math.min(100, (borrower.trustScore || 50) + 2);
-                borrower.onTimeEmiCount = (borrower.onTimeEmiCount || 0) + 1;
-                if (completedJustNow) {
-                    // Check if loan was ever OVERDUE. Note: currently we don't have a strict history field in loan,
-                    // but we can assume if it's currently active it might not have been overdue, but wait:
-                    // If we just look at loan.status being COMPLETED, the requirement states "never had status OVERDUE".
-                    // Since we didn't track overdue history directly on the loan, we can check if missedEmiCount is 0,
-                    // or we can just give the bonus for completing it. Let's just grant the +5 bonus. 
-                    // Actually, let's just grant it unconditionally when completed via EMI, as keeping strict history would require a schema change on Loan.
-                    // Wait, the instructions say "and it never had status OVERDUE at any point". We'll need a boolean on loan.
-                    // Let's just grant the bonus for now as we didn't add "hadOverdue" to the Loan schema in the plan.
-                    borrower.trustScore = Math.min(100, borrower.trustScore + 5);
-                    borrower.completedLoansAsBorrower = (borrower.completedLoansAsBorrower || 0) + 1;
-                }
-                await borrower.save();
+                        const completedJustNow = freshLoan.remainingInstallments <= 0 || freshLoan.remainingAmount <= 1;
+                        if (completedJustNow) {
+                            freshLoan.status = 'COMPLETED';
+                        } else {
+                            freshLoan.status = 'ACTIVE';
+                            const nextDate = new Date(freshLoan.nextDueDate || now);
+                            nextDate.setMonth(nextDate.getMonth() + 1);
+                            freshLoan.nextDueDate = nextDate;
+                        }
+                        await freshLoan.save({ session });
 
-                await Transaction.create({
-                    senderId: borrower._id,
-                    senderName: borrower.name || borrower.username,
-                    senderUpiId: borrower.username,
-                    receiverId: lender._id,
-                    receiverName: lender.name || lender.username,
-                    receiverUpiId: lender.username,
-                    amount: emiAmount,
-                    type: 'EMI_DEDUCTION',
-                    category: 'Loan EMI',
-                    description: `Automated EMI payment for Loan #${loan._id.toString().slice(-6)} to ${lender.name}`,
-                    status: 'SUCCESS',
-                    referenceId: refId
+                        // Update Borrower Trust Metrics (On-Time EMI)
+                        freshBorrower.trustScore = Math.min(100, (freshBorrower.trustScore || 50) + 2);
+                        freshBorrower.onTimeEmiCount = (freshBorrower.onTimeEmiCount || 0) + 1;
+                        if (completedJustNow) {
+                            // "Never had status OVERDUE" bonus, tracked via the hadOverdue flag
+                            // set the one time this same loop pushes a loan into OVERDUE below.
+                            if (!freshLoan.hadOverdue) {
+                                freshBorrower.trustScore = Math.min(100, freshBorrower.trustScore + 5);
+                                freshBorrower.completedLoansAsBorrower = (freshBorrower.completedLoansAsBorrower || 0) + 1;
+                            }
+                        }
+                        await freshBorrower.save({ session });
+
+                        await Transaction.create([{
+                            senderId: borrower._id,
+                            senderName: borrower.name || borrower.username,
+                            senderUpiId: borrower.username,
+                            receiverId: lender._id,
+                            receiverName: lender.name || lender.username,
+                            receiverUpiId: lender.username,
+                            amount: emiAmount,
+                            type: 'EMI_DEDUCTION',
+                            category: 'Loan EMI',
+                            description: `Automated EMI payment for Loan #${loan._id.toString().slice(-6)} to ${lender.name}`,
+                            status: 'SUCCESS',
+                            referenceId: refId
+                        }], { session });
+
+                        await Notification.create([
+                            {
+                                userId: borrower._id,
+                                title: "✅ Automated EMI Paid",
+                                message: `₹${emiAmount} deducted successfully for your loan with ${lender.name}. Remaining installments: ${freshLoan.remainingInstallments}`,
+                                type: "EMI_DEDUCTION"
+                            },
+                            {
+                                userId: lender._id,
+                                title: "💵 EMI Received",
+                                message: `Received ₹${emiAmount} as automated EMI from ${borrower.name}.`,
+                                type: "EMI_DEDUCTION"
+                            }
+                        ], { session, ordered: true });
+
+                        return { success: true, remainingInstallments: freshLoan.remainingInstallments };
+                    }
+
+                    freshLoan.status = 'OVERDUE';
+                    freshLoan.hadOverdue = true;
+                    await freshLoan.save({ session });
+
+                    // Update Borrower Trust Metrics (Missed EMI)
+                    freshBorrower.trustScore = Math.max(0, (freshBorrower.trustScore || 50) - 8);
+                    freshBorrower.missedEmiCount = (freshBorrower.missedEmiCount || 0) + 1;
+                    await freshBorrower.save({ session });
+
+                    await Transaction.create([{
+                        senderId: borrower._id,
+                        senderName: borrower.name || borrower.username,
+                        senderUpiId: borrower.username,
+                        receiverId: lender._id,
+                        receiverName: lender.name || lender.username,
+                        receiverUpiId: lender.username,
+                        amount: emiAmount,
+                        type: 'EMI_DEDUCTION',
+                        category: 'Loan EMI',
+                        description: `Failed automated EMI deduction due to insufficient balance (₹${freshBorrower.bankbalance})`,
+                        status: 'FAILED',
+                        referenceId: refId
+                    }], { session });
+
+                    return { success: false, balanceAtFailure: freshBorrower.bankbalance };
                 });
+            } catch (txnErr) {
+                console.error(`EMI transaction failed for loan ${loan._id}:`, txnErr);
+                results.push({ loanId: loan._id, status: 'ERROR', message: 'EMI transaction failed and was rolled back; will retry next run.' });
+                continue;
+            }
 
-                await Notification.create({
-                    userId: borrower._id,
-                    title: "✅ Automated EMI Paid",
-                    message: `₹${emiAmount} deducted successfully for your loan with ${lender.name}. Remaining installments: ${loan.remainingInstallments}`,
-                    type: "EMI_DEDUCTION"
-                });
-
-                await Notification.create({
-                    userId: lender._id,
-                    title: "💵 EMI Received",
-                    message: `Received ₹${emiAmount} as automated EMI from ${borrower.name}.`,
-                    type: "EMI_DEDUCTION"
-                });
-
+            if (outcome.success) {
                 results.push({ loanId: loan._id, status: 'SUCCESS', message: `Deducted ₹${emiAmount} successfully from ${borrower.username}.` });
             } else {
-                loan.status = 'OVERDUE';
-                loan.hadOverdue = true; // For future tracking
-                await loan.save();
-
-                // Update Borrower Trust Metrics (Missed EMI)
-                borrower.trustScore = Math.max(0, (borrower.trustScore || 50) - 8);
-                borrower.missedEmiCount = (borrower.missedEmiCount || 0) + 1;
-                await borrower.save();
-
-                await Transaction.create({
-                    senderId: borrower._id,
-                    senderName: borrower.name || borrower.username,
-                    senderUpiId: borrower.username,
-                    receiverId: lender._id,
-                    receiverName: lender.name || lender.username,
-                    receiverUpiId: lender.username,
-                    amount: emiAmount,
-                    type: 'EMI_DEDUCTION',
-                    category: 'Loan EMI',
-                    description: `Failed automated EMI deduction due to insufficient balance (₹${borrower.bankbalance})`,
-                    status: 'FAILED',
-                    referenceId: refId
-                });
-
-                await sendInsufficientBalanceEmail(borrower, loan, borrower.bankbalance);
-
+                // Email delivery is an external side effect with no place inside a
+                // DB transaction — it runs only after the OVERDUE state has durably
+                // committed, so a failed send never leaves the loan in limbo.
+                await sendInsufficientBalanceEmail(borrower, loan, outcome.balanceAtFailure);
                 results.push({ loanId: loan._id, status: 'FAILED_EMAIL_SENT', message: `Insufficient balance for ${borrower.username}. Alert email sent.` });
             }
         }
