@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { API } from "../config/api";
 import GoogleSignInModal from "../components/GoogleSignInModal";
 import ForgotSecurityModal from "../components/ForgotSecurityModal";
+import { ShivamPayLogo, PrismaticFlutedBg } from "../components/AuthVisuals";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -38,18 +39,15 @@ export default function LoginPage() {
     <div className="auth-split">
       {/* Left Animated Prismatic Hero */}
       <section className="auth-hero">
-        <div className="auth-prism-bg" />
-        <div className="auth-prism-beams" />
-        <div className="auth-prism-sheen" />
+        <PrismaticFlutedBg />
 
         <div className="auth-hero-brand">
           <button
             type="button"
             onClick={() => navigate("/")}
-            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 10 }}
+            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "inline-flex", alignItems: "center" }}
           >
-            <div className="auth-logo-mark" style={{ width: 32, height: 32, fontSize: 13, borderRadius: 8 }}>SP</div>
-            <span style={{ fontSize: 20, fontWeight: 800, fontStyle: "italic", color: "#0c2d6b", letterSpacing: -0.5 }}>ShivamPay</span>
+            <ShivamPayLogo size={34} showWordmark={true} wordmarkSize={20} />
           </button>
         </div>
 
@@ -70,7 +68,9 @@ export default function LoginPage() {
         <div className="auth-ribbon">0% Foreclosure Fee</div>
 
         <div className="auth-panel-inner">
-          <div className="auth-logo-mark" style={{ marginBottom: 18 }}>SP</div>
+          <div style={{ marginBottom: 16 }}>
+            <ShivamPayLogo size={42} />
+          </div>
           <p style={{ fontSize: 13, color: "#64748b", margin: "0 0 6px", fontWeight: 500 }}>Welcome to ShivamPay</p>
           <h1 style={{ fontSize: 24, fontWeight: 700, color: "#0f172a", margin: "0 0 22px", letterSpacing: -0.5, lineHeight: 1.25 }}>
             Get started with your wallet or account
