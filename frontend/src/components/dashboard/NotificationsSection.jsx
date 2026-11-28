@@ -26,7 +26,7 @@ export default function NotificationsSection({ notifications, unreadN, auth, loa
         )}
       </div>
 
-      <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+      <div className="card anim-card" style={{ padding: 0, overflow: "hidden" }}>
         {notifications.length === 0 ? (
           <div style={{ padding: "60px 20px", textAlign: "center", color: "#888888" }}>
             <div style={{ width: 48, height: 48, borderRadius: 12, background: "#fafafa", border: "1px solid #ebebeb", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px" }}>

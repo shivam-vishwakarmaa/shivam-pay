@@ -48,21 +48,27 @@ export default function ScreenLockModal({ isLocked, onUnlock, onSignOut }) {
           Enter your 4-digit security PIN to unlock your wallet
         </p>
 
-        <form onSubmit={handleVerify} style={{ display: "flex", flexDirection: "column", gap: 16, alignItems: "center" }}>
+        <form onSubmit={handleVerify} autoComplete="off" style={{ display: "flex", flexDirection: "column", gap: 16, alignItems: "center" }}>
           <input
             className="input"
+            name="unlock_wallet_pin"
             type="password"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoComplete="one-time-code"
+            readOnly
+            onFocus={e => e.target.removeAttribute("readonly")}
             maxLength={4}
             autoFocus
             placeholder="••••"
             style={{ width: 150, textAlign: "center", fontSize: 24, fontFamily: "JetBrains Mono, monospace", letterSpacing: 12, padding: "10px 14px", borderRadius: 12 }}
             value={pin}
-            onChange={(e) => setPin(e.target.value)}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
           />
 
           {error && <div className="alert alert-error" style={{ fontSize: 12, width: "100%" }}>{error}</div>}
 
-          <button type="submit" className="btn btn-primary btn-lg" style={{ width: "100%" }} disabled={loading || pin.length < 4}>
+          <button type="submit" className="btn-razor" style={{ borderRadius: 9999, padding: "12px 24px" }} disabled={loading || pin.length < 4}>
             {loading ? "Verifying..." : "Unlock Wallet 🔓"}
           </button>
         </form>

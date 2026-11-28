@@ -71,10 +71,10 @@ const sendPromissoryNoteEmail = async (lender, borrower, loan) => {
             I, <b>${borrower.name || borrower.username}</b> (Borrower), hereby promise to pay <b>${lender.name || lender.username}</b> (Lender) the principal sum of <b>₹${loan.principalAmount}</b>.
           </p>
           <p style="margin: 0 0 10px 0; font-size: 16px; line-height: 1.6;">
-            This loan carries an interest rate of <b>${loan.interestRate}%</b> for a duration of <b>${loan.durationMonths} months</b>, totaling a repayment value of <b>₹${loan.totalPayableAmount}</b>.
+            This loan carries an interest rate of <b>${loan.interestRate}%</b> for a duration of <b>${loan.durationValue || loan.durationMonths} ${(loan.durationUnit || 'MONTHS').toLowerCase()}</b>, totaling a repayment value of <b>₹${loan.totalPayableAmount}</b>.
           </p>
           <p style="margin: 0; font-size: 16px; line-height: 1.6;">
-            Repayment will be executed via monthly EMIs of <b>₹${loan.emiAmount}</b>, to be automatically deducted on the <b>${loan.deductionDayOfMonth}th</b> of every month.
+            Repayment will be executed via automated ${loan.durationUnit === 'DAYS' ? 'single settlement' : loan.durationUnit === 'WEEKS' ? 'weekly' : 'monthly'} installment(s) of <b>₹${loan.emiAmount}</b>.
           </p>
         </div>
 

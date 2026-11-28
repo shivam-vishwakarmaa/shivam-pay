@@ -6,7 +6,9 @@ const loanSchema = mongoose.Schema({
     borrowerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     borrowerName: String,
     principalAmount: { type: Number, required: true },
-    interestRate: { type: Number, required: true }, // percentage per annum / duration
+    interestRate: { type: Number, required: true }, // percentage for chosen term
+    durationUnit: { type: String, enum: ['DAYS', 'WEEKS', 'MONTHS'], default: 'MONTHS' },
+    durationValue: { type: Number },
     durationMonths: { type: Number, required: true },
     totalPayableAmount: { type: Number, required: true },
     emiAmount: { type: Number, required: true },

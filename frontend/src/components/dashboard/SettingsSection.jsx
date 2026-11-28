@@ -145,13 +145,19 @@ export default function SettingsSection({ user, auth, loadAll }) {
         <h3 style={{ fontSize: 17, fontWeight: 700, color: "#171717", margin: "0 0 4px" }}>Change Security PIN</h3>
         <p style={{ fontSize: 13, color: "#667085", margin: "0 0 20px" }}>Update your 4-digit onboarding PIN required for transfers and loan settlements.</p>
 
-        <form onSubmit={handleChangePin} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <form onSubmit={handleChangePin} autoComplete="off" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 16 }}>
             <div>
               <label className="label">Current PIN</label>
               <input
                 className="input"
+                name="current_pin"
                 type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="one-time-code"
+                readOnly
+                onFocus={e => e.target.removeAttribute("readonly")}
                 maxLength={4}
                 placeholder="••••"
                 required
@@ -164,7 +170,13 @@ export default function SettingsSection({ user, auth, loadAll }) {
               <label className="label">New 4-Digit PIN</label>
               <input
                 className="input"
+                name="new_pin"
                 type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="one-time-code"
+                readOnly
+                onFocus={e => e.target.removeAttribute("readonly")}
                 maxLength={4}
                 placeholder="••••"
                 required
@@ -177,7 +189,13 @@ export default function SettingsSection({ user, auth, loadAll }) {
               <label className="label">Confirm New PIN</label>
               <input
                 className="input"
+                name="confirm_pin"
                 type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="one-time-code"
+                readOnly
+                onFocus={e => e.target.removeAttribute("readonly")}
                 maxLength={4}
                 placeholder="••••"
                 required

@@ -8,7 +8,7 @@ export default function HistorySection({ transactions, user, open, fmt }) {
         <p style={{ margin: 0, fontSize: 13.5, color: "#667085" }}>Audit log of all deposits, peer transfers, and loan EMI settlements</p>
       </div>
 
-      <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+      <div className="card anim-card" style={{ padding: 0, overflow: "hidden" }}>
         <div style={{ padding: "16px 20px", borderBottom: "1px solid #ebebeb", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: "#171717" }}>All Ledger Records</span>
           <span className="badge badge-gray">{transactions.length} total entries</span>

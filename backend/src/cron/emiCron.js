@@ -146,7 +146,13 @@ async function runEmiDeductionEngine() {
                         } else {
                             freshLoan.status = 'ACTIVE';
                             const nextDate = new Date(freshLoan.nextDueDate || now);
-                            nextDate.setMonth(nextDate.getMonth() + 1);
+                            if (freshLoan.durationUnit === 'WEEKS') {
+                                nextDate.setDate(nextDate.getDate() + 7);
+                            } else if (freshLoan.durationUnit === 'DAYS') {
+                                nextDate.setDate(nextDate.getDate() + Math.max(1, freshLoan.durationValue || 1));
+                            } else {
+                                nextDate.setMonth(nextDate.getMonth() + 1);
+                            }
                             freshLoan.nextDueDate = nextDate;
                         }
                         await freshLoan.save({ session });

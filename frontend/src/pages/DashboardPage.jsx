@@ -11,6 +11,7 @@ import HistorySection from "../components/dashboard/HistorySection";
 import NotificationsSection from "../components/dashboard/NotificationsSection";
 import SettingsSection from "../components/dashboard/SettingsSection";
 import DashboardModals from "../components/dashboard/DashboardModals";
+import { ShivamPayLogo } from "../components/AuthVisuals";
 
 const Icon = ({ d, size = 18, stroke = "currentColor", fill = "none", sw = "1.8" }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill={fill} stroke={stroke} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
@@ -60,7 +61,7 @@ export default function DashboardPage() {
   const [modal, setModal] = useState(null);
   const [modalData, setModalData] = useState(null);
   const [sendForm, setSend] = useState({ receiverIdentifier: "", amount: "", pin: "", description: "", idempotencyKey: newIdempotencyKey() });
-  const [loanForm, setLoan] = useState({ partnerUsername: "", role: "LENDER", principalAmount: "", interestRate: "5", durationMonths: "6", deductionDayOfMonth: "5", remarks: "" });
+  const [loanForm, setLoan] = useState({ partnerUsername: "", role: "LENDER", principalAmount: "", interestRate: "5", durationUnit: "MONTHS", durationValue: "6", durationMonths: "6", deductionDayOfMonth: "5", remarks: "" });
   const [topupAmt, setTopup] = useState("");
   const [pinInput, setPin] = useState("");
   const [txnState, setTxn] = useState({ s: "idle", m: "" });
@@ -173,15 +174,36 @@ export default function DashboardPage() {
   const unreadN = notifications.filter(n => !n.isRead).length;
   const activeLoans = loans.filter(l => ["ACTIVE","OVERDUE","PENDING"].includes(l.status));
 
+  const principalAmt = Math.max(0, Number(loanForm.principalAmount) || 0);
+  const interestPct = Math.max(0, Number(loanForm.interestRate) || 0);
+  const durationUnit = loanForm.durationUnit || "MONTHS";
+  const termVal = Math.max(1, Number(loanForm.durationValue || loanForm.durationMonths || 1));
+  const totalPayable = principalAmt * (1 + interestPct / 100);
+  const interestAmount = totalPayable - principalAmt;
+  const installments = durationUnit === "DAYS" ? 1 : termVal;
+  const emiPerInstallment = totalPayable / installments;
+  const monthsEquivalent = durationUnit === "DAYS" ? termVal / 30 : durationUnit === "WEEKS" ? termVal / 4.333 : termVal;
+  const monthlyEquivalent = monthsEquivalent > 0 ? totalPayable / monthsEquivalent : totalPayable;
+  const recommendedRate =
+    durationUnit === "DAYS" ? (termVal <= 7 ? 1.5 : termVal <= 15 ? 2.5 : 4)
+    : durationUnit === "WEEKS" ? (termVal <= 2 ? 2 : termVal <= 6 ? 3.5 : 5)
+    : (termVal <= 3 ? 3 : termVal <= 6 ? 5 : 8);
+
   const loanCalc = {
-    total: Number(loanForm.principalAmount) * (1 + Number(loanForm.interestRate) / 100),
-    emi: (Number(loanForm.principalAmount) * (1 + Number(loanForm.interestRate) / 100)) / Math.max(1, Number(loanForm.durationMonths)),
+    total: totalPayable,
+    interestAmount,
+    emi: emiPerInstallment,
+    installments,
+    monthlyEquivalent,
+    recommendedRate,
+    unit: durationUnit,
+    termVal,
   };
 
   if (loading) return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", gap: 12, background: "#fafafa", fontFamily: "'Inter', -apple-system, sans-serif" }}>
-      <div style={{ width: 36, height: 36, borderRadius: 10, background: "#171717", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 15 }}>SP</div>
-      <p style={{ color: "#667085", fontSize: 14, fontWeight: 500 }}>Connecting to secure ledger...</p>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", gap: 12, background: "#f8fafc", fontFamily: "'Inter', -apple-system, sans-serif" }}>
+      <ShivamPayLogo size={36} showWordmark={false} />
+      <p style={{ color: "#475569", fontSize: 14, fontWeight: 600 }}>Connecting to secure ledger...</p>
     </div>
   );
 
@@ -211,9 +233,8 @@ export default function DashboardPage() {
       <div className="app-shell" style={{ fontFamily: "'Inter', -apple-system, sans-serif" }}>
         {/* Desktop Sidebar */}
         <aside className="sidebar">
-          <div style={{ padding: "18px 18px", display: "flex", alignItems: "center", gap: 10, borderBottom: "1px solid #ebebeb" }}>
-            <div style={{ width: 32, height: 32, borderRadius: 8, background: "#171717", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 13, flexShrink: 0, boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }}>SP</div>
-            <span style={{ fontSize: 17, fontWeight: 800, color: "#171717", letterSpacing: -0.4 }}>ShivamPay</span>
+          <div style={{ padding: "18px 18px", display: "flex", alignItems: "center", borderBottom: "1px solid #ebebeb" }}>
+            <ShivamPayLogo size={32} showWordmark={true} wordmarkSize={18} />
           </div>
 
           {/* User Profile Mini Badge */}
@@ -271,12 +292,14 @@ export default function DashboardPage() {
           </header>
 
           <main className="page-content">
-            {tab === "HOME" && <WalletSummary user={user} transactions={transactions} open={open} setTopup={setTopup} setTab={setTab} fmt={fmt} Icon={Icon} ic={ic} />}
-            {tab === "SEND" && <SendMoneyForm sendForm={sendForm} setSend={setSend} handleSend={handleSend} txnState={txnState} StatusBar={StatusBar} users={users} searchQ={searchQ} setSearch={setSearch} />}
-            {tab === "LOANS" && <LoansSection loans={loans} user={user} open={open} fmt={fmt} Icon={Icon} ic={ic} />}
-            {tab === "HISTORY" && <HistorySection transactions={transactions} user={user} open={open} fmt={fmt} />}
-            {tab === "NOTIFS" && <NotificationsSection notifications={notifications} unreadN={unreadN} auth={auth} loadAll={loadAll} Icon={Icon} ic={ic} />}
-            {tab === "SETTINGS" && <SettingsSection user={user} auth={auth} loadAll={loadAll} />}
+            <div key={tab} className="tab-enter">
+              {tab === "HOME" && <WalletSummary user={user} transactions={transactions} open={open} setTopup={setTopup} setTab={setTab} fmt={fmt} Icon={Icon} ic={ic} />}
+              {tab === "SEND" && <SendMoneyForm sendForm={sendForm} setSend={setSend} handleSend={handleSend} txnState={txnState} StatusBar={StatusBar} users={users} searchQ={searchQ} setSearch={setSearch} />}
+              {tab === "LOANS" && <LoansSection loans={loans} user={user} open={open} fmt={fmt} Icon={Icon} ic={ic} />}
+              {tab === "HISTORY" && <HistorySection transactions={transactions} user={user} open={open} fmt={fmt} />}
+              {tab === "NOTIFS" && <NotificationsSection notifications={notifications} unreadN={unreadN} auth={auth} loadAll={loadAll} Icon={Icon} ic={ic} />}
+              {tab === "SETTINGS" && <SettingsSection user={user} auth={auth} loadAll={loadAll} />}
+            </div>
           </main>
 
           {/* Mobile Bottom Navigation Bar (<768px) */}

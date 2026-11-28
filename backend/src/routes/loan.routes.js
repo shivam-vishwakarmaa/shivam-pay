@@ -30,9 +30,12 @@ router.get('/my-loans', authMiddleware, async (req, res) => {
 router.post('/propose', authMiddleware, async (req, res) => {
     try {
         const currentUserId = req.user.userId;
-        const { partnerUsername, role, principalAmount, interestRate, durationMonths, deductionDayOfMonth, remarks } = req.body;
+        const { partnerUsername, role, principalAmount, interestRate, durationMonths, durationUnit, durationValue, deductionDayOfMonth, remarks } = req.body;
 
-        if (!partnerUsername || principalAmount <= 0 || durationMonths <= 0 || interestRate < 0) {
+        const unit = ['DAYS', 'WEEKS', 'MONTHS'].includes(durationUnit) ? durationUnit : 'MONTHS';
+        const rawDuration = Number(durationValue ?? durationMonths);
+
+        if (!partnerUsername || Number(principalAmount) <= 0 || !rawDuration || rawDuration <= 0 || Number(interestRate) < 0) {
             return res.status(400).json({ success: false, message: 'Invalid financial parameters provided.' });
         }
 
@@ -60,11 +63,17 @@ router.post('/propose', authMiddleware, async (req, res) => {
 
         const principal = Number(principalAmount);
         const rate = Number(interestRate);
-        const months = Number(durationMonths);
-        
+        const termCount = Math.max(1, Math.round(rawDuration));
+        const monthsEquivalent = unit === 'DAYS'
+            ? Number((termCount / 30).toFixed(2))
+            : unit === 'WEEKS'
+            ? Number(((termCount * 7) / 30).toFixed(2))
+            : termCount;
+        const installmentCount = unit === 'DAYS' ? 1 : termCount;
+
         const interestAmount = (principal * rate) / 100;
         const totalPayable = Number((principal + interestAmount).toFixed(2));
-        const emiAmount = Number((totalPayable / months).toFixed(2));
+        const emiAmount = Number((totalPayable / installmentCount).toFixed(2));
 
         // Trust System: Prior transaction check
         const priorTransaction = await Transaction.findOne({
@@ -88,8 +97,17 @@ router.post('/propose', authMiddleware, async (req, res) => {
         }
         
         const now = new Date();
-        const dueDay = deductionDayOfMonth || 5;
-        const nextDueDate = new Date(now.getFullYear(), now.getMonth() + 1, dueDay);
+        const dueDay = Number(deductionDayOfMonth) || 5;
+        let nextDueDate;
+        if (unit === 'DAYS') {
+            nextDueDate = new Date(now.getTime() + termCount * 24 * 60 * 60 * 1000);
+        } else if (unit === 'WEEKS') {
+            nextDueDate = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+        } else {
+            nextDueDate = new Date(now.getFullYear(), now.getMonth() + 1, dueDay);
+        }
+
+        const unitLabel = unit === 'DAYS' ? `${termCount} day(s)` : unit === 'WEEKS' ? `${termCount} week(s)` : `${termCount} month(s)`;
 
         const loan = await Loan.create({
             lenderId: lender._id,
@@ -98,10 +116,12 @@ router.post('/propose', authMiddleware, async (req, res) => {
             borrowerName: borrower.name || borrower.username,
             principalAmount: principal,
             interestRate: rate,
-            durationMonths: months,
+            durationUnit: unit,
+            durationValue: termCount,
+            durationMonths: monthsEquivalent,
             totalPayableAmount: totalPayable,
             emiAmount: emiAmount,
-            remainingInstallments: months,
+            remainingInstallments: installmentCount,
             remainingAmount: totalPayable,
             deductionDayOfMonth: dueDay,
             nextDueDate: nextDueDate,
@@ -112,7 +132,7 @@ router.post('/propose', authMiddleware, async (req, res) => {
         await Notification.create({
             userId: partnerUser._id,
             title: role === 'LENDER' ? "🤝 Loan Offer Received" : "🙏 Loan Request Received",
-            message: `${currentUser.name} has proposed a loan of ₹${principal} at ${rate}% interest over ${months} months (EMI: ₹${emiAmount}/mo).`,
+            message: `${currentUser.name} has proposed a loan of ₹${principal} at ${rate}% interest over ${unitLabel} (Installment: ₹${emiAmount}).`,
             type: "LOAN_REQUEST"
         });
 

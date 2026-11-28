@@ -5,33 +5,78 @@ export default function SendMoneyForm({ sendForm, setSend, handleSend, txnState,
 
   return (
     <div style={{ maxWidth: 860, margin: "0 auto" }}>
-      <div className="card" style={{ marginBottom: 24, padding: 26 }}>
-        <h3 style={{ margin: "0 0 4px", fontSize: 17, fontWeight: 700, color: "#171717" }}>Send Money to Any Peer</h3>
-        <p style={{ margin: "0 0 20px", fontSize: 13, color: "#667085" }}>Transfer real funds instantly with zero processing delays using your 4-digit security PIN.</p>
-        
-        <form onSubmit={handleSend} style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 440 }}>
+      <div className="card anim-card" style={{ marginBottom: 24, padding: 26 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 4 }}>
+          <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "#0f172a", letterSpacing: "-0.3px" }}>Send Money to Any Peer</h3>
+          <span className="badge" style={{ background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe" }}>⚡ Instant ACID Settlement</span>
+        </div>
+        <p style={{ margin: "0 0 20px", fontSize: 13, color: "#64748b" }}>Transfer funds immediately to any ShivamPay user. Always verify your 4-digit security PIN manually.</p>
+
+        <form onSubmit={handleSend} autoComplete="off" style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 440 }}>
+          {/* Hidden dummy inputs absorb browser credential autofill so Recipient & Security PIN always stay blank */}
+          <input type="text" name="fake_user" autoComplete="username" style={{ position: "absolute", opacity: 0, height: 0, width: 0, pointerEvents: "none" }} tabIndex={-1} aria-hidden="true" />
+          <input type="password" name="fake_pass" autoComplete="current-password" style={{ position: "absolute", opacity: 0, height: 0, width: 0, pointerEvents: "none" }} tabIndex={-1} aria-hidden="true" />
           <div>
             <label className="label">Recipient Username</label>
-            <input className="input" required placeholder="Enter username (e.g. rahul_kumar)" value={sendForm.receiverIdentifier} onChange={e => setSend({ ...sendForm, receiverIdentifier: e.target.value })} />
+            <input
+              className="input"
+              name="recipient_handle"
+              autoComplete="off"
+              spellCheck={false}
+              required
+              placeholder="Enter username (e.g. rahul_kumar)"
+              value={sendForm.receiverIdentifier}
+              onChange={e => setSend({ ...sendForm, receiverIdentifier: e.target.value })}
+            />
           </div>
           <div>
             <label className="label">Transfer Amount (₹)</label>
-            <input className="input" type="number" step="0.01" min="1" required placeholder="0.00"
+            <input
+              className="input"
+              name="transfer_amount"
+              type="number"
+              step="0.01"
+              min="1"
+              autoComplete="off"
+              required
+              placeholder="0.00"
               style={{ fontSize: 20, fontWeight: 700, fontFamily: "JetBrains Mono, monospace" }}
-              value={sendForm.amount} onChange={e => setSend({ ...sendForm, amount: e.target.value })} />
+              value={sendForm.amount}
+              onChange={e => setSend({ ...sendForm, amount: e.target.value })}
+            />
           </div>
           <div>
             <label className="label">Transfer Note (optional)</label>
-            <input className="input" placeholder="What is this transfer for?" value={sendForm.description} onChange={e => setSend({ ...sendForm, description: e.target.value })} />
+            <input
+              className="input"
+              name="transfer_note"
+              autoComplete="off"
+              placeholder="What is this transfer for?"
+              value={sendForm.description}
+              onChange={e => setSend({ ...sendForm, description: e.target.value })}
+            />
           </div>
           <div>
             <label className="label">4-Digit Security PIN</label>
-            <input className="input" type="password" maxLength={4} required placeholder="••••"
-              style={{ maxWidth: 140, textAlign: "center", fontSize: 20, fontFamily: "JetBrains Mono, monospace", letterSpacing: 8, fontWeight: 700 }}
-              value={sendForm.pin} onChange={e => setSend({ ...sendForm, pin: e.target.value.replace(/\D/g, "") })} />
+            <input
+              className="input"
+              name="wallet_transfer_pin"
+              type="password"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              autoComplete="one-time-code"
+              maxLength={4}
+              readOnly
+              onFocus={e => e.target.removeAttribute("readonly")}
+              required
+              placeholder="••••"
+              style={{ maxWidth: 150, textAlign: "center", fontSize: 22, fontFamily: "JetBrains Mono, monospace", letterSpacing: 10, fontWeight: 700, background: "#f8faff" }}
+              value={sendForm.pin}
+              onChange={e => setSend({ ...sendForm, pin: e.target.value.replace(/\D/g, "") })}
+            />
           </div>
           <StatusBar />
-          <button className="btn btn-primary btn-lg" type="submit" disabled={txnState.s === "loading"} style={{ marginTop: 4, width: "100%" }}>
+          <button className="btn-razor" type="submit" disabled={txnState.s === "loading"} style={{ marginTop: 4, borderRadius: 9999, padding: "12px 24px", fontSize: 14.5 }}>
             {txnState.s === "loading" ? "Processing Transfer..." : "Confirm & Send Money →"}
           </button>
         </form>
