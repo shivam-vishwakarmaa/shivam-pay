@@ -40,43 +40,132 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="auth-wrapper" style={{ background: "#fafafa", minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "20px 16px", fontFamily: "'Inter', -apple-system, sans-serif" }}>
-      <div style={{ width: "100%", maxWidth: 430 }}>
-        {/* Brand Header */}
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 28, justifyContent: "center" }}>
-          <div style={{ width: 38, height: 38, borderRadius: 10, background: "#171717", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 16, letterSpacing: -0.5, boxShadow: "0 2px 8px rgba(0,0,0,0.15)" }}>SP</div>
-          <span style={{ fontSize: 22, fontWeight: 800, color: "#171717", letterSpacing: -0.6 }}>ShivamPay</span>
-        </div>
+    <div className="auth-split">
+      {/* Left Animated Prismatic Hero */}
+      <section className="auth-hero">
+        <div className="auth-prism-bg" />
+        <div className="auth-prism-beams" />
+        <div className="auth-prism-sheen" />
 
-        <div className="auth-card" style={{ background: "#ffffff", border: "1px solid #ebebeb", borderRadius: 16, padding: "32px", boxShadow: "0 10px 40px rgba(0,0,0,0.05)" }}>
-          <h1 style={{ fontSize: 22, fontWeight: 700, color: "#171717", margin: "0 0 6px", letterSpacing: -0.5 }}>Create your digital account</h1>
-          <p style={{ fontSize: 13.5, color: "#667085", margin: "0 0 22px" }}>Instant peer-to-peer payments & smart EMI credit</p>
-
-          {/* Google SSO Button */}
+        <div className="auth-hero-brand">
           <button
             type="button"
-            onClick={() => setShowGoogle(true)}
-            style={{
-              width: "100%",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 12,
-              padding: "11px 16px",
-              background: "#ffffff",
-              border: "1px solid #d0d5dd",
-              borderRadius: 9999,
-              fontSize: 14,
-              fontWeight: 600,
-              color: "#171717",
-              cursor: "pointer",
-              boxShadow: "0 1px 2px rgba(16, 24, 40, 0.05)",
-              transition: "all 0.15s",
-              marginBottom: 18
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#fafafa"; e.currentTarget.style.borderColor = "#171717"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "#ffffff"; e.currentTarget.style.borderColor = "#d0d5dd"; }}
+            onClick={() => navigate("/")}
+            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 10 }}
           >
+            <div className="auth-logo-mark" style={{ width: 32, height: 32, fontSize: 13, borderRadius: 8 }}>SP</div>
+            <span style={{ fontSize: 20, fontWeight: 800, fontStyle: "italic", color: "#0c2d6b", letterSpacing: -0.5 }}>ShivamPay</span>
+          </button>
+        </div>
+
+        <div className="auth-hero-copy">
+          <h2 className="auth-hero-title">
+            Lend, Borrow &amp; Settle with Friends Without the Awkward Reminders
+          </h2>
+          <div className="auth-hero-points">
+            <span className="auth-hero-point"><span className="auth-hero-plus">+</span> Razorpay Wallet Top-Up</span>
+            <span className="auth-hero-point"><span className="auth-hero-plus">+</span> Promissory Note &amp; Auto EMI</span>
+            <span className="auth-hero-point"><span className="auth-hero-plus">+</span> 0% Foreclosure Fee</span>
+          </div>
+        </div>
+      </section>
+
+      {/* Right Clean Auth Form Panel */}
+      <main className="auth-panel" style={{ paddingTop: 32, paddingBottom: 32 }}>
+        <div className="auth-ribbon">0% Foreclosure Fee</div>
+
+        <div className="auth-panel-inner">
+          <div className="auth-logo-mark" style={{ marginBottom: 14 }}>SP</div>
+          <p style={{ fontSize: 13, color: "#64748b", margin: "0 0 4px", fontWeight: 500 }}>Welcome to ShivamPay</p>
+          <h1 style={{ fontSize: 23, fontWeight: 700, color: "#0f172a", margin: "0 0 18px", letterSpacing: -0.5, lineHeight: 1.25 }}>
+            Create your digital wallet account
+          </h1>
+
+          <form onSubmit={handleRegister} style={{ display: "flex", flexDirection: "column", gap: 11 }}>
+            <div>
+              <label className="label" style={{ fontSize: 12.5, fontWeight: 600, color: "#334155", marginBottom: 4 }}>Full Name</label>
+              <input
+                className="auth-input"
+                type="text"
+                placeholder="Your full name"
+                required
+                value={form.name}
+                onChange={e => setForm({ ...form, name: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label className="label" style={{ fontSize: 12.5, fontWeight: 600, color: "#334155", marginBottom: 4 }}>Username</label>
+              <input
+                className="auth-input"
+                type="text"
+                placeholder="Choose a unique username"
+                required
+                value={form.username}
+                onChange={e => setForm({ ...form, username: e.target.value.toLowerCase().replace(/[^a-z0-9]/g, "") })}
+              />
+            </div>
+
+            <div>
+              <label className="label" style={{ fontSize: 12.5, fontWeight: 600, color: "#334155", marginBottom: 4 }}>Email Address</label>
+              <input
+                className="auth-input"
+                type="email"
+                placeholder="you@example.com"
+                required
+                value={form.email}
+                onChange={e => setForm({ ...form, email: e.target.value })}
+              />
+              <p style={{ fontSize: 11, color: "#94a3b8", margin: "3px 0 0" }}>Used for OTP recovery &amp; EMI receipt notices</p>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <div>
+                <label className="label" style={{ fontSize: 12.5, fontWeight: 600, color: "#334155", marginBottom: 4 }}>Password</label>
+                <input
+                  className="auth-input"
+                  type="password"
+                  placeholder="Min 6 chars"
+                  required
+                  minLength={6}
+                  value={form.password}
+                  onChange={e => setForm({ ...form, password: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="label" style={{ fontSize: 12.5, fontWeight: 600, color: "#334155", marginBottom: 4 }}>Security PIN</label>
+                <input
+                  className="auth-input"
+                  type="password"
+                  maxLength={4}
+                  placeholder="••••"
+                  required
+                  style={{ textAlign: "center", fontSize: 16, fontFamily: "JetBrains Mono, monospace", letterSpacing: 4, fontWeight: 700 }}
+                  value={form.upiPin}
+                  onChange={e => setForm({ ...form, upiPin: e.target.value.replace(/\D/g, "") })}
+                />
+              </div>
+            </div>
+
+            {status.msg && (
+              <div className={`alert ${status.type === "error" ? "alert-error" : "alert-success"}`} style={{ fontSize: 12.5, padding: "9px 12px" }}>
+                {status.msg}
+              </div>
+            )}
+
+            <button type="submit" disabled={loading} className="btn-razor" style={{ marginTop: 4 }}>
+              {loading ? "Creating account..." : "Continue"}
+            </button>
+          </form>
+
+          {/* Divider */}
+          <div style={{ display: "flex", alignItems: "center", margin: "14px 0" }}>
+            <div style={{ flex: 1, height: 1, background: "#e2e8f0" }} />
+            <span style={{ padding: "0 12px", fontSize: 11.5, color: "#94a3b8", fontWeight: 500 }}>or</span>
+            <div style={{ flex: 1, height: 1, background: "#e2e8f0" }} />
+          </div>
+
+          <button type="button" onClick={() => setShowGoogle(true)} className="auth-google-btn">
             <svg width="18" height="18" viewBox="0 0 48 48">
               <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
               <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
@@ -86,72 +175,18 @@ export default function RegisterPage() {
             Sign up in 1 second with Google
           </button>
 
-          {/* Divider */}
-          <div style={{ display: "flex", alignItems: "center", margin: "16px 0 20px" }}>
-            <div style={{ flex: 1, height: 1, background: "#ebebeb" }} />
-            <span style={{ padding: "0 12px", fontSize: 11, color: "#888888", fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5 }}>or register with email</span>
-            <div style={{ flex: 1, height: 1, background: "#ebebeb" }} />
-          </div>
-
-          <form onSubmit={handleRegister} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <div>
-              <label className="label" style={{ fontSize: 13, fontWeight: 600, color: "#171717", display: "block", marginBottom: 5 }}>Full Name</label>
-              <input className="input" type="text" placeholder="Your full name" required
-                style={{ width: "100%", padding: "9px 13px", background: "#ffffff", border: "1.5px solid #ebebeb", borderRadius: 10, fontSize: 14, outline: "none" }}
-                value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}
-                onFocus={e => e.target.style.borderColor = "#171717"} onBlur={e => e.target.style.borderColor = "#ebebeb"} />
-            </div>
-            <div>
-              <label className="label" style={{ fontSize: 13, fontWeight: 600, color: "#171717", display: "block", marginBottom: 5 }}>Username</label>
-              <input className="input" type="text" placeholder="Choose a unique username" required
-                style={{ width: "100%", padding: "9px 13px", background: "#ffffff", border: "1.5px solid #ebebeb", borderRadius: 10, fontSize: 14, outline: "none" }}
-                value={form.username} onChange={e => setForm({ ...form, username: e.target.value.toLowerCase().replace(/[^a-z0-9]/g, "") })}
-                onFocus={e => e.target.style.borderColor = "#171717"} onBlur={e => e.target.style.borderColor = "#ebebeb"} />
-            </div>
-            <div>
-              <label className="label" style={{ fontSize: 13, fontWeight: 600, color: "#171717", display: "block", marginBottom: 5 }}>Email Address</label>
-              <input className="input" type="email" placeholder="you@example.com" required
-                style={{ width: "100%", padding: "9px 13px", background: "#ffffff", border: "1.5px solid #ebebeb", borderRadius: 10, fontSize: 14, outline: "none" }}
-                value={form.email} onChange={e => setForm({ ...form, email: e.target.value })}
-                onFocus={e => e.target.style.borderColor = "#171717"} onBlur={e => e.target.style.borderColor = "#ebebeb"} />
-              <p style={{ fontSize: 11.5, color: "#888888", margin: "4px 0 0" }}>Used for security OTP verification and EMI receipt notices</p>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div>
-                <label className="label" style={{ fontSize: 13, fontWeight: 600, color: "#171717", display: "block", marginBottom: 5 }}>Password</label>
-                <input className="input" type="password" placeholder="Min 6 chars" required minLength={6}
-                  style={{ width: "100%", padding: "9px 13px", background: "#ffffff", border: "1.5px solid #ebebeb", borderRadius: 10, fontSize: 14, outline: "none" }}
-                  value={form.password} onChange={e => setForm({ ...form, password: e.target.value })}
-                  onFocus={e => e.target.style.borderColor = "#171717"} onBlur={e => e.target.style.borderColor = "#ebebeb"} />
-              </div>
-              <div>
-                <label className="label" style={{ fontSize: 13, fontWeight: 600, color: "#171717", display: "block", marginBottom: 5 }}>Security PIN</label>
-                <input className="input" type="password" maxLength={4} placeholder="••••" required
-                  style={{ width: "100%", padding: "9px 13px", background: "#ffffff", border: "1.5px solid #ebebeb", borderRadius: 10, fontSize: 16, outline: "none", textAlign: "center", fontFamily: "JetBrains Mono, monospace", letterSpacing: 4, fontWeight: 700 }}
-                  value={form.upiPin} onChange={e => setForm({ ...form, upiPin: e.target.value.replace(/\D/g, "") })}
-                  onFocus={e => e.target.style.borderColor = "#171717"} onBlur={e => e.target.style.borderColor = "#ebebeb"} />
-              </div>
-            </div>
-
-            {status.msg && (
-              <div style={{ padding: "10px 14px", borderRadius: 10, fontSize: 13, background: status.type === "error" ? "#fff5f5" : "#ebfbee", color: status.type === "error" ? "#c92a2a" : "#2b8a3e", border: `1px solid ${status.type === "error" ? "#ffc9c9" : "#b2f2bb"}` }}>
-                {status.msg}
-              </div>
-            )}
-
-            <button type="submit" disabled={loading} style={{ width: "100%", padding: "12px 18px", background: "#171717", color: "#ffffff", borderRadius: 9999, fontSize: 14, fontWeight: 600, border: "none", cursor: "pointer", transition: "background 0.15s", marginTop: 4 }}>
-              {loading ? "Creating account..." : "Create Account →"}
-            </button>
-          </form>
-
-          <div style={{ marginTop: 20, textAlign: "center", fontSize: 13.5, color: "#667085", borderTop: "1px solid #ebebeb", paddingTop: 16 }}>
-            Already have an account?{" "}
-            <button onClick={() => navigate("/login")} style={{ color: "#171717", fontWeight: 700, background: "none", border: "none", cursor: "pointer", padding: 0, textDecoration: "underline" }}>
-              Sign in
+          <div className="auth-switch-box" style={{ marginTop: 16 }}>
+            <div style={{ marginBottom: 4 }}>Already have a ShivamPay wallet?</div>
+            <button
+              type="button"
+              onClick={() => navigate("/login")}
+              style={{ color: "#2563eb", fontWeight: 600, fontSize: 13, background: "none", border: "none", cursor: "pointer", padding: 0 }}
+            >
+              Sign in to your account →
             </button>
           </div>
         </div>
-      </div>
+      </main>
 
       <GoogleSignInModal
         isOpen={showGoogle}

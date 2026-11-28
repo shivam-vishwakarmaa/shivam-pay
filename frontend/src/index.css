@@ -103,6 +103,205 @@
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes slideUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes spin { to { transform: rotate(360deg); } }
+@keyframes prismFloat {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-2%, 2%, 0) scale(1.04); }
+}
+@keyframes beamDrift {
+  0%, 100% { transform: skewX(-24deg) translateX(0); opacity: 0.85; }
+  50% { transform: skewX(-24deg) translateX(28px); opacity: 1; }
+}
+
+/* Split-Screen Luminous Prismatic Auth UI */
+.auth-split {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  background: #ffffff;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  overflow-x: hidden;
+}
+.auth-hero {
+  position: relative;
+  flex: 1.45;
+  min-height: 100vh;
+  padding: 36px 48px 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  background: linear-gradient(135deg, #f8fbff 0%, #eaf3ff 34%, #dbeafe 64%, #e0f2fe 100%);
+}
+.auth-prism-bg {
+  position: absolute;
+  inset: -12%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 18% 22%, rgba(56, 189, 248, 0.28), transparent 46%),
+    radial-gradient(circle at 72% 18%, rgba(167, 243, 208, 0.34), transparent 44%),
+    radial-gradient(circle at 60% 78%, rgba(96, 165, 250, 0.35), transparent 50%),
+    radial-gradient(circle at 88% 82%, rgba(196, 181, 253, 0.32), transparent 45%);
+  animation: prismFloat 14s ease-in-out infinite;
+}
+.auth-prism-beams {
+  position: absolute;
+  inset: -15% -10%;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    114deg,
+    rgba(255, 255, 255, 0.55) 0px,
+    rgba(255, 255, 255, 0.08) 44px,
+    rgba(59, 130, 246, 0.14) 72px,
+    rgba(34, 211, 238, 0.16) 104px,
+    rgba(255, 255, 255, 0.45) 136px
+  );
+  filter: blur(8px);
+  animation: beamDrift 11s ease-in-out infinite;
+}
+.auth-prism-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.04) 60%, rgba(255,255,255,0.35) 100%);
+}
+.auth-hero-brand, .auth-hero-copy { position: relative; z-index: 2; }
+.auth-hero-title {
+  font-size: clamp(26px, 2.5vw, 34px);
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.025em;
+  color: #133b3b;
+  margin: 0 0 18px;
+  max-width: 560px;
+}
+.auth-hero-points {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #1e4252;
+}
+.auth-hero-point { display: inline-flex; align-items: center; gap: 7px; }
+.auth-hero-plus { color: #2563eb; font-weight: 700; font-size: 15px; }
+
+.auth-panel {
+  position: relative;
+  width: 470px;
+  max-width: 100%;
+  flex-shrink: 0;
+  background: #ffffff;
+  border-left: 1px solid #eef2f7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 42px;
+  overflow: hidden;
+}
+.auth-panel-inner { width: 100%; max-width: 360px; position: relative; z-index: 2; }
+.auth-ribbon {
+  position: absolute;
+  top: 22px;
+  right: -46px;
+  width: 185px;
+  text-align: center;
+  transform: rotate(35deg);
+  background: linear-gradient(90deg, #eff6ff 0%, #dbeafe 50%, #e0e7ff 100%);
+  color: #1e3a8a;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 0;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 10px rgba(37, 99, 235, 0.08);
+  z-index: 3;
+}
+.auth-logo-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 55%, #1d4ed8 100%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: -0.5px;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.28);
+}
+.auth-input {
+  width: 100%;
+  padding: 10px 14px;
+  background: #ffffff;
+  border: 1.5px solid #d7dee8;
+  border-radius: 8px;
+  font-size: 14px;
+  font-family: inherit;
+  color: #0f172a;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.auth-input::placeholder { color: #94a3b8; }
+.auth-input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.btn-razor {
+  width: 100%;
+  padding: 11px 18px;
+  background: linear-gradient(90deg, #2b59ff 0%, #1d4ed8 100%);
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.24);
+}
+.btn-razor:hover:not(:disabled) { filter: brightness(1.06); box-shadow: 0 8px 22px rgba(37, 99, 235, 0.32); }
+.btn-razor:active:not(:disabled) { transform: scale(0.99); }
+.btn-razor:disabled { opacity: 0.6; cursor: not-allowed; box-shadow: none; }
+
+.auth-google-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #ffffff;
+  border: 1.5px solid #dce3ec;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1e293b;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.auth-google-btn:hover { background: #f8fafc; border-color: #93c5fd; }
+
+.auth-switch-box {
+  margin-top: 22px;
+  background: #f8fafc;
+  border: 1px solid #eef2f7;
+  border-radius: 10px;
+  padding: 13px 16px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-prism-bg, .auth-prism-beams { animation: none; }
+}
+
+@media (max-width: 900px) {
+  .auth-split { flex-direction: column; }
+  .auth-hero { min-height: 180px; flex: none; padding: 22px 20px 24px; }
+  .auth-hero-title { font-size: 21px; margin-bottom: 10px; }
+  .auth-hero-points { font-size: 12.5px; gap: 8px 14px; }
+  .auth-panel { width: 100%; border-left: none; border-top: 1px solid #eef2f7; padding: 28px 20px 36px; }
+}
 
 /* Mobile Phone Optimization (< 768px) */
 @media (max-width: 768px) {
