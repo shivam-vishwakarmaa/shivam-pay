@@ -33,7 +33,7 @@ export default function GoogleSignInModal({ isOpen, onClose, onSuccess }) {
       } else if (err.response?.status === 400 && err.response?.data?.requirePin) {
         setRequirePin(true);
         setCachedIdToken(idToken);
-        setError("New account detected! Please set up your 4-digit security PIN below to finalize.");
+        setError("");
       } else {
         setError(err.response?.data?.message || "Google Sign-In verification failed. Please check backend connection.");
       }
@@ -98,7 +98,7 @@ export default function GoogleSignInModal({ isOpen, onClose, onSuccess }) {
               />
             </div>
             {error && <div className="alert alert-error" style={{ fontSize: 12 }}>{error}</div>}
-            <button type="submit" className="btn" disabled={loading || upiPin.length !== 4} style={{ width: "100%", background: "#171717", color: "#fff", borderRadius: 9999, padding: "11px" }}>
+            <button type="submit" className="btn-razor" disabled={loading || upiPin.length !== 4} style={{ width: "100%", padding: "11px" }}>
               {loading ? "Creating Wallet..." : "Complete Setup & Sign In →"}
             </button>
           </form>

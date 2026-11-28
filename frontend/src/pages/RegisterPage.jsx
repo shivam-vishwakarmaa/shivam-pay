@@ -99,7 +99,8 @@ export default function RegisterPage() {
               <input
                 className="auth-input"
                 type="text"
-                placeholder="Choose a unique username"
+                minLength={3}
+                placeholder="Choose a unique username (min 3 chars)"
                 required
                 value={form.username}
                 onChange={e => setForm({ ...form, username: e.target.value.toLowerCase().replace(/[^a-z0-9]/g, "") })}

@@ -1,5 +1,25 @@
 const mongoose = require('mongoose');
 
+async function dropStaleUserIndexes() {
+    try {
+        const usersCol = mongoose.connection.db.collection('users');
+        const indexes = await usersCol.indexes();
+        for (const idx of indexes) {
+            // Earlier schema revisions created a unique `upiId_1` index on users;
+            // User documents no longer define `upiId`, so that leftover index causes
+            // E11000 { upiId: null } on every second signup.
+            if (idx.key && Object.prototype.hasOwnProperty.call(idx.key, 'upiId')) {
+                await usersCol.dropIndex(idx.name);
+                console.log(`🧹 Dropped stale legacy index "${idx.name}" from users collection.`);
+            }
+        }
+    } catch (err) {
+        if (err.codeName !== 'NamespaceNotFound' && err.code !== 26) {
+            console.warn('⚠️ Index cleanup check skipped:', err.message);
+        }
+    }
+}
+
 const connectDB = async () => {
     const mongoUri = process.env.MONGODB_URI;
 
@@ -14,6 +34,7 @@ const connectDB = async () => {
             serverSelectionTimeoutMS: 5000,
         });
         console.log('✅ MongoDB Connected successfully!');
+        await dropStaleUserIndexes();
     } catch (err) {
         console.warn('⚠️ MongoDB connection unreachable:', err.message || err.code);
         
