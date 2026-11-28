@@ -105,11 +105,15 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes prismFloat {
   0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(-2%, 2%, 0) scale(1.04); }
+  50% { transform: translate3d(-1.5%, 1.5%, 0) scale(1.03); }
 }
 @keyframes beamDrift {
-  0%, 100% { transform: skewX(-24deg) translateX(0); opacity: 0.85; }
-  50% { transform: skewX(-24deg) translateX(28px); opacity: 1; }
+  0%, 100% { transform: skewX(-22deg) translate3d(-28px, -8px, 0); opacity: 0.78; }
+  50% { transform: skewX(-22deg) translate3d(28px, 8px, 0); opacity: 0.96; }
+}
+@keyframes sheenShimmer {
+  0%, 100% { background-position: 0% 35%; opacity: 0.65; }
+  50% { background-position: 100% 65%; opacity: 0.9; }
 }
 
 /* Split-Screen Luminous Prismatic Auth UI */
@@ -134,35 +138,48 @@
 }
 .auth-prism-bg {
   position: absolute;
-  inset: -12%;
+  inset: -14%;
   pointer-events: none;
   background:
-    radial-gradient(circle at 18% 22%, rgba(56, 189, 248, 0.28), transparent 46%),
-    radial-gradient(circle at 72% 18%, rgba(167, 243, 208, 0.34), transparent 44%),
-    radial-gradient(circle at 60% 78%, rgba(96, 165, 250, 0.35), transparent 50%),
-    radial-gradient(circle at 88% 82%, rgba(196, 181, 253, 0.32), transparent 45%);
-  animation: prismFloat 14s ease-in-out infinite;
+    radial-gradient(circle at 18% 22%, rgba(56, 189, 248, 0.24), transparent 46%),
+    radial-gradient(circle at 72% 18%, rgba(167, 243, 208, 0.28), transparent 44%),
+    radial-gradient(circle at 60% 78%, rgba(96, 165, 250, 0.30), transparent 50%),
+    radial-gradient(circle at 88% 82%, rgba(196, 181, 253, 0.24), transparent 45%);
+  will-change: transform;
+  animation: prismFloat 24s ease-in-out infinite;
 }
 .auth-prism-beams {
   position: absolute;
-  inset: -15% -10%;
+  inset: -22% -18%;
   pointer-events: none;
   background: repeating-linear-gradient(
     114deg,
-    rgba(255, 255, 255, 0.55) 0px,
-    rgba(255, 255, 255, 0.08) 44px,
-    rgba(59, 130, 246, 0.14) 72px,
-    rgba(34, 211, 238, 0.16) 104px,
-    rgba(255, 255, 255, 0.45) 136px
+    rgba(255, 255, 255, 0.62) 0px,
+    rgba(255, 255, 255, 0.10) 42px,
+    rgba(59, 130, 246, 0.14) 70px,
+    rgba(125, 211, 252, 0.18) 100px,
+    rgba(255, 255, 255, 0.50) 134px
   );
-  filter: blur(8px);
-  animation: beamDrift 11s ease-in-out infinite;
+  filter: blur(9px);
+  will-change: transform, opacity;
+  animation: beamDrift 18s ease-in-out infinite;
 }
 .auth-prism-sheen {
   position: absolute;
-  inset: 0;
+  inset: -10%;
   pointer-events: none;
-  background: linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.04) 60%, rgba(255,255,255,0.35) 100%);
+  background:
+    linear-gradient(
+      118deg,
+      rgba(255, 255, 255, 0) 20%,
+      rgba(255, 255, 255, 0.55) 42%,
+      rgba(147, 197, 253, 0.22) 52%,
+      rgba(255, 255, 255, 0) 74%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.12) 55%, rgba(255, 255, 255, 0.44) 100%);
+  background-size: 220% 220%, 100% 100%;
+  will-change: background-position, opacity;
+  animation: sheenShimmer 20s ease-in-out infinite;
 }
 .auth-hero-brand, .auth-hero-copy { position: relative; z-index: 2; }
 .auth-hero-title {
@@ -292,7 +309,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .auth-prism-bg, .auth-prism-beams { animation: none; }
+  .auth-prism-bg, .auth-prism-beams, .auth-prism-sheen { animation: none; }
 }
 
 @media (max-width: 900px) {
