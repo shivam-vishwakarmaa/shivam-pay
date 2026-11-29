@@ -21,6 +21,7 @@ router.get("/balance", authMiddleware, async (req, res) => {
         if (!user) return res.status(404).json({ message: "User account not found" });
         res.json({ 
           bankbalance: user.bankbalance,
+          walletMode: user.walletMode || 'DEMO',
           name: user.name,
           username: user.username,
           email: user.email,

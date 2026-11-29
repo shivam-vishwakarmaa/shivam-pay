@@ -9,6 +9,7 @@ const userSchema = mongoose.Schema({
     googleId: { type: String, default: "" },
     avatarUrl: { type: String, default: "" },
     upiPin: { type: String, required: true }, // Bcrypt-hashed 4-digit security PIN required during onboarding
+    walletMode: { type: String, enum: ['DEMO', 'REAL'], default: 'DEMO' },
     bankbalance: {
         type: Number,
         required: true,

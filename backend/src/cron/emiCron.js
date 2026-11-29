@@ -105,6 +105,9 @@ async function runEmiDeductionEngine() {
             if (!borrower || !lender) {
                 continue;
             }
+            if ((borrower.walletMode || 'DEMO') !== (lender.walletMode || 'DEMO')) {
+                continue;
+            }
 
             const emiAmount = Number(loan.emiAmount);
             const refId = `EMI-${Date.now()}-${Math.floor(Math.random()*10000)}`;
@@ -182,6 +185,7 @@ async function runEmiDeductionEngine() {
                             category: 'Loan EMI',
                             description: `Automated EMI payment for Loan #${loan._id.toString().slice(-6)} to ${lender.name}`,
                             status: 'SUCCESS',
+                            mode: loan.mode || borrower.walletMode || 'DEMO',
                             referenceId: refId
                         }], { session });
 

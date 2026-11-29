@@ -103,6 +103,16 @@ export default function SendMoneyForm({ sendForm, setSend, handleSend, txnState,
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                       <div style={{ width: 34, height: 34, borderRadius: 10, background: "#fafafa", border: "1px solid #ebebeb", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 14, color: "#171717" }}>{u.name?.charAt(0) || "U"}</div>
                       <span style={{ fontSize: 14, fontWeight: 600, color: "#171717" }}>{u.name}</span>
+                      <span style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        padding: "2px 7px",
+                        borderRadius: 9999,
+                        background: u.walletMode === "REAL" ? "#d1fae5" : "#fef3c7",
+                        color: u.walletMode === "REAL" ? "#047857" : "#b45309",
+                      }}>
+                        {u.walletMode === "REAL" ? "REAL" : "DEMO"}
+                      </span>
                     </div>
                   </td>
                   <td style={{ fontSize: 13.5, color: "#667085", fontFamily: "'JetBrains Mono', monospace" }}>@{u.username}</td>

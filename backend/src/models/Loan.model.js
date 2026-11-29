@@ -25,6 +25,7 @@ const loanSchema = mongoose.Schema({
         enum: ['PENDING', 'ACTIVE', 'COMPLETED', 'REJECTED', 'OVERDUE', 'FORECLOSED'], 
         default: 'PENDING' 
     },
+    mode: { type: String, enum: ['DEMO', 'REAL'], default: 'DEMO' },
     hadOverdue: { type: Boolean, default: false },
     remarks: String
 }, { timestamps: true });

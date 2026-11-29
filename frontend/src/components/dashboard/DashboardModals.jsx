@@ -161,13 +161,20 @@ function LoanTermsEditor({ form, setForm, calc, fmt, roleMode }) {
 }
 
 export default function DashboardModals({
-  modal, modalData, close, rzpCfg, userId, topupAmt, setTopup,
-  handleTopup, handleLoan, handleAccept, handleForeclose, handleNegotiate,
+  modal, modalData, close, rzpCfg, user, userId, topupAmt, setTopup,
+  handleTopup, handleDemoTopup, handleLoan, handleAccept, handleForeclose, handleNegotiate,
   loanForm, setLoan, loanCalc, negotiateForm, setNegotiate, negotiateCalc,
   pinInput, setPin, txnState, StatusBar, fmt, Icon, ic
 }) {
   const [trustProfile, setTrustProfile] = useState(null);
   const [loadingTrust, setLoadingTrust] = useState(false);
+  const [topupTab, setTopupTab] = useState("DEMO");
+
+  useEffect(() => {
+    if (modal === "topup") {
+      setTopupTab(user?.walletMode === "REAL" ? "REAL" : "DEMO");
+    }
+  }, [modal, user?.walletMode]);
 
   useEffect(() => {
     if (modal !== "loan" || !loanForm?.partnerUsername) {
@@ -192,38 +199,81 @@ export default function DashboardModals({
       {modal === "topup" && (
         <div className="modal-overlay" onClick={e => e.target === e.currentTarget && close()}>
           <div className="modal">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#171717", letterSpacing: "-0.3px" }}>Add Money to Wallet</h3>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#0f172a", letterSpacing: "-0.3px" }}>Add Money to Wallet</h3>
               <button className="btn btn-ghost btn-sm" onClick={close} style={{ padding: 6, color: "#888888" }}><Icon d={ic.x} size={18} /></button>
             </div>
-            {!rzpCfg.isConfigured ? (
-              <div>
-                <div className="alert alert-info" style={{ marginBottom: 16 }}>Payment gateway keys are currently initializing in environment variables. Please check back shortly.</div>
-                <button className="btn btn-outline" style={{ width: "100%", borderRadius: 9999 }} onClick={close}>Close & Return</button>
-              </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                <div>
-                  <label className="label">Deposit Amount (₹)</label>
-                  <input className="input" type="number" min="1" placeholder="Enter amount"
-                    autoFocus
-                    style={{ fontSize: 24, fontWeight: 800, fontFamily: "'JetBrains Mono', monospace", padding: "12px 16px" }}
-                    value={topupAmt} onChange={e => setTopup(e.target.value)} />
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginTop: 10 }}>
-                    {[500, 1000, 2000, 5000].map(a => (
-                      <button key={a} type="button" className="btn btn-outline btn-sm" style={{ padding: "8px 4px", fontSize: 13, fontWeight: 600, borderRadius: 10 }} onClick={() => setTopup(String(a))}>
-                        ₹{a.toLocaleString()}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <StatusBar />
-                <button className="btn btn-primary btn-lg" onClick={handleTopup} disabled={txnState.s === "loading" || !topupAmt} style={{ width: "100%", borderRadius: 9999, marginTop: 4 }}>
-                  {txnState.s === "loading" ? "Initializing Gateway..." : `Proceed to Pay ${topupAmt ? fmt(topupAmt) : "₹0"} →`}
+
+            {user?.walletMode !== "REAL" && (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, background: "#f1f5f9", border: "1px solid #e2e8f0", borderRadius: 12, padding: 5, marginBottom: 16 }}>
+                <button
+                  type="button"
+                  onClick={() => setTopupTab("DEMO")}
+                  style={{ padding: "8px 10px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 700, fontSize: 12.5, background: topupTab === "DEMO" ? "#0f172a" : "transparent", color: topupTab === "DEMO" ? "#ffffff" : "#475569", transition: "all 0.15s" }}
+                >
+                  🧪 Fake Money (Test)
                 </button>
-                <p style={{ fontSize: 11.5, color: "#888888", textAlign: "center", margin: 0 }}>🔒 Encrypted & secured by Razorpay. Zero transaction fees.</p>
+                <button
+                  type="button"
+                  onClick={() => setTopupTab("REAL")}
+                  style={{ padding: "8px 10px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 700, fontSize: 12.5, background: topupTab === "REAL" ? "#1d4ed8" : "transparent", color: topupTab === "REAL" ? "#ffffff" : "#475569", transition: "all 0.15s" }}
+                >
+                  💳 Real Money (Razorpay)
+                </button>
               </div>
             )}
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              {topupTab === "DEMO" && user?.walletMode !== "REAL" ? (
+                <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: "10px 14px", fontSize: 12.5, color: "#92400e", lineHeight: 1.5 }}>
+                  <b>Sandbox Test Mode:</b> Add free fake money to test transfers, loans &amp; negotiation. Fake money can never affect any Real Money user&apos;s wallet.
+                </div>
+              ) : user?.walletMode !== "REAL" ? (
+                <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 12, padding: "10px 14px", fontSize: 12.5, color: "#1e3a8a", lineHeight: 1.5 }}>
+                  <b>Fresh Real-Money Upgrade:</b> Completing a Razorpay deposit will <b>reset your demo balance, fake loans &amp; test history to zero</b> and switch your account permanently to Real Money Mode.
+                </div>
+              ) : (
+                <div style={{ background: "#ecfdf5", border: "1px solid #a7f3d0", borderRadius: 12, padding: "10px 14px", fontSize: 12.5, color: "#065f46", lineHeight: 1.5 }}>
+                  <b>✓ Real Money Account Active:</b> Verified Razorpay deposits credit straight to your real ledger.
+                </div>
+              )}
+
+              <div>
+                <label className="label">Deposit Amount (₹)</label>
+                <input className="input" type="number" min="1" placeholder="Enter amount"
+                  autoFocus
+                  style={{ fontSize: 24, fontWeight: 800, fontFamily: "'JetBrains Mono', monospace", padding: "12px 16px" }}
+                  value={topupAmt} onChange={e => setTopup(e.target.value)} />
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginTop: 10 }}>
+                  {[500, 1000, 2000, 5000].map(a => (
+                    <button key={a} type="button" className="btn btn-outline btn-sm" style={{ padding: "8px 4px", fontSize: 13, fontWeight: 600, borderRadius: 10 }} onClick={() => setTopup(String(a))}>
+                      ₹{a.toLocaleString()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <StatusBar />
+
+              {topupTab === "DEMO" && user?.walletMode !== "REAL" ? (
+                <button className="btn btn-primary btn-lg" onClick={handleDemoTopup} disabled={txnState.s === "loading" || !topupAmt} style={{ width: "100%", borderRadius: 9999, marginTop: 2 }}>
+                  {txnState.s === "loading" ? "Adding Fake Money..." : `Add ${topupAmt ? fmt(topupAmt) : "₹0"} Fake Money →`}
+                </button>
+              ) : !rzpCfg.isConfigured ? (
+                <div className="alert alert-info" style={{ fontSize: 12.5 }}>
+                  Razorpay keys are not configured yet on the backend. Use the <b>🧪 Fake Money (Test)</b> tab to test every feature right now!
+                </div>
+              ) : (
+                <button className="btn-razor" onClick={handleTopup} disabled={txnState.s === "loading" || !topupAmt} style={{ width: "100%", borderRadius: 9999, padding: "12px 20px", fontSize: 14.5 }}>
+                  {txnState.s === "loading" ? "Initializing Gateway..." : `Pay ${topupAmt ? fmt(topupAmt) : "₹0"} via Razorpay →`}
+                </button>
+              )}
+
+              <p style={{ fontSize: 11.5, color: "#64748b", textAlign: "center", margin: 0 }}>
+                {topupTab === "DEMO" && user?.walletMode !== "REAL"
+                  ? "🧪 Sandbox rupees for feature testing only — zero real money charged."
+                  : `🔒 Secured by Razorpay (${rzpCfg.isLiveKeys ? "Live Payments Active" : "Gateway Configured"}). Zero hidden fees.`}
+              </p>
+            </div>
           </div>
         </div>
       )}

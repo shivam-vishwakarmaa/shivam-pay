@@ -6,8 +6,21 @@ export default function WalletSummary({ user, transactions, open, setTopup, setT
       {/* Balance & Add Money Banner */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16, marginBottom: 24 }}>
         <div className="stat-card hero-balance-card anim-card">
-          <div className="stat-label" style={{ color: "#bfdbfe", fontSize: 11, position: "relative", zIndex: 1 }}>Available Ledger Balance</div>
-          <div className="stat-value" style={{ color: "#ffffff", fontSize: 32, margin: "6px 0 6px", fontFamily: "'JetBrains Mono', monospace", position: "relative", zIndex: 1 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, position: "relative", zIndex: 1 }}>
+            <div className="stat-label" style={{ color: "#bfdbfe", fontSize: 11, margin: 0 }}>Available Ledger Balance</div>
+            <span style={{
+              fontSize: 10.5,
+              fontWeight: 700,
+              padding: "3px 9px",
+              borderRadius: 9999,
+              background: user.walletMode === "REAL" ? "rgba(16, 185, 129, 0.22)" : "rgba(251, 191, 36, 0.22)",
+              color: user.walletMode === "REAL" ? "#6ee7b7" : "#fde68a",
+              border: `1px solid ${user.walletMode === "REAL" ? "rgba(110, 231, 183, 0.4)" : "rgba(253, 230, 138, 0.4)"}`,
+            }}>
+              {user.walletMode === "REAL" ? "✓ Real Money Mode" : "🧪 Demo / Fake Money"}
+            </span>
+          </div>
+          <div className="stat-value" style={{ color: "#ffffff", fontSize: 32, margin: "8px 0 6px", fontFamily: "'JetBrains Mono', monospace", position: "relative", zIndex: 1 }}>
             {fmt(user.bankbalance)}
           </div>
           <div style={{ fontSize: 12.5, color: "#cbd5e1", display: "flex", alignItems: "center", gap: 8, position: "relative", zIndex: 1 }}>
@@ -21,7 +34,9 @@ export default function WalletSummary({ user, transactions, open, setTopup, setT
             <Icon d={ic.plus} size={20} stroke="#1d4ed8" sw="2.5" />
           </div>
           <div style={{ fontSize: 14.5, fontWeight: 700, color: "#0f172a" }}>Add Money to Wallet</div>
-          <div style={{ fontSize: 12, color: "#64748b" }}>Instant Top-up via Razorpay Gateway</div>
+          <div style={{ fontSize: 12, color: "#64748b", textAlign: "center" }}>
+            {user.walletMode === "REAL" ? "Instant Top-up via Razorpay Gateway" : "Test with Fake Money or Upgrade to Real ₹"}
+          </div>
         </div>
       </div>
 

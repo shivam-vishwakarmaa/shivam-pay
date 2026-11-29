@@ -69,6 +69,37 @@ router.post("/payment", authMiddleware, paymentLimiter, async (req, res) => {
   }
 
   const transferAmount = Number(amount);
+  const senderMode = sender.walletMode || "DEMO";
+  const receiverMode = receiver.walletMode || "DEMO";
+
+  // Strict Sandbox / Real Money isolation: fake money can NEVER alter a Real Money user's wallet.
+  if (senderMode !== receiverMode) {
+    if (senderMode === "DEMO" && receiverMode === "REAL") {
+      await Notification.create({
+        userId: receiver._id,
+        title: "🧪 Sandbox Fake Money Blocked",
+        message: `${sender.name || sender.username} (@${sender.username}) tried to send ₹${transferAmount.toFixed(2)} using Demo/Fake Money. Your Real Money wallet (₹${receiver.bankbalance.toFixed(2)}) was NOT affected.`,
+        type: "GENERAL",
+      });
+      return res.status(400).json({
+        success: false,
+        crossModeBlocked: true,
+        message: `@${receiver.username} is using Real Money, so Demo/Fake Money was not added to their wallet (we sent them a notice only).`,
+      });
+    }
+
+    await Notification.create({
+      userId: receiver._id,
+      title: "💳 Real Transfer Pending Wallet Upgrade",
+      message: `${sender.name || sender.username} (@${sender.username}) tried to send you ₹${transferAmount.toFixed(2)} in Real Money. Add Real Money via Razorpay to unlock real transfers (this will reset demo data).`,
+      type: "GENERAL",
+    });
+    return res.status(400).json({
+      success: false,
+      crossModeBlocked: true,
+      message: `@${receiver.username} is still in Demo/Sandbox mode. Real Money cannot be mixed into a demo wallet.`,
+    });
+  }
 
   if (sender.bankbalance < transferAmount) {
     return res.status(400).json({
@@ -116,6 +147,7 @@ router.post("/payment", authMiddleware, paymentLimiter, async (req, res) => {
         category: 'Peer Transfer',
         description: description || `Transfer to ${receiver.name || receiver.username}`,
         status: 'SUCCESS',
+        mode: senderMode,
         referenceId: refId,
         idempotencyKey: idempotencyKey || undefined
       }], { session });
