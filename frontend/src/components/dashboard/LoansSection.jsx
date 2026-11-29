@@ -30,9 +30,11 @@ export default function LoansSection({ loans, user, userId, open, handleReject, 
             const isLender = userId && loan.lenderId
               ? String(loan.lenderId) === String(userId)
               : (loan.lenderName === user.name || loan.lenderName === user.username);
-            const didIPropose = loan.proposedBy && userId
-              ? String(loan.proposedBy) === String(userId)
-              : !isLender; // safe fallback: only lender can approve legacy rows without proposedBy
+            const isMyTurn = loan.status === "PENDING" && (
+              loan.proposedBy && userId
+                ? String(loan.proposedBy) !== String(userId)
+                : isLender
+            );
             const pct = Math.min(100, Math.round(((loan.totalPayableAmount - loan.remainingAmount) / loan.totalPayableAmount) * 100));
             const unit = loan.durationUnit || "MONTHS";
             const termVal = loan.durationValue || loan.durationMonths || 1;
@@ -40,7 +42,13 @@ export default function LoansSection({ loans, user, userId, open, handleReject, 
             const emiTitle = unit === "DAYS" ? "Maturity Due" : unit === "WEEKS" ? "Weekly EMI" : "Monthly EMI";
             const interestAdded = Math.max(0, (loan.totalPayableAmount || 0) - (loan.principalAmount || 0));
             const sc = { 
-              PENDING: { c: "#ab570a", b: "#fff4e0", l: didIPropose ? "⏳ Waiting for Approval" : "🔔 Action Needed" }, 
+              PENDING: {
+                c: isMyTurn ? "#1d4ed8" : "#ab570a",
+                b: isMyTurn ? "#dbeafe" : "#fff4e0",
+                l: !isMyTurn
+                  ? "⏳ Waiting for Partner"
+                  : (isLender && loan.borrowerAgreed ? "✅ Borrower Agreed — Your PIN Needed" : "💬 Action Needed")
+              }, 
               ACTIVE: { c: "#0761d1", b: "#d3e5ff", l: "🟢 Active Repayment" }, 
               OVERDUE: { c: "#c50000", b: "#f7d4d6", l: "⚠️ EMI Overdue" }, 
               COMPLETED: { c: "#047857", b: "#d1fae5", l: "✓ Fully Paid" }, 
@@ -56,11 +64,21 @@ export default function LoansSection({ loans, user, userId, open, handleReject, 
                       <span className="badge" style={{ background: sc.b, color: sc.c, fontWeight: 700 }}>{sc.l}</span>
                       <span className="badge" style={{ background: "#eff6ff", color: "#1d4ed8", fontWeight: 700 }}>{termLabel}</span>
                       <span className="badge" style={{ background: "#f0fdf4", color: "#15803d", fontWeight: 700 }}>{loan.interestRate ?? 0}% Interest</span>
+                      {loan.negotiationRound > 0 && (
+                        <span className="badge" style={{ background: "#f5f3ff", color: "#6d28d9", fontWeight: 700 }}>
+                          Negotiated ×{loan.negotiationRound}
+                        </span>
+                      )}
                       <span style={{ fontSize: 12.5, color: "#64748b", fontWeight: 500 }}>
                         {isLender ? `You are Lending to @${loan.borrowerName}` : `You Borrowed from @${loan.lenderName}`}
                       </span>
                     </div>
                     <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#0f172a" }}>{loan.remarks || "P2P Smart Loan Agreement"}</h3>
+                    {loan.negotiationNote && (
+                      <div style={{ marginTop: 6, fontSize: 12.5, color: "#475569", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, padding: "5px 10px", display: "inline-block" }}>
+                        💬 Counter-offer note: &ldquo;{loan.negotiationNote}&rdquo;
+                      </div>
+                    )}
                   </div>
                   <div style={{ textAlign: "right" }}>
                     <div style={{ fontSize: 11.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>Total Payable</div>
@@ -95,12 +113,14 @@ export default function LoansSection({ loans, user, userId, open, handleReject, 
                 )}
 
                 <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
-                  {loan.status === "PENDING" && didIPropose && (
+                  {loan.status === "PENDING" && !isMyTurn && (
                     <>
                       <span className="badge badge-amber">
                         {isLender
-                          ? `Offer sent — waiting for @${loan.borrowerName} to accept with their PIN`
-                          : `Request sent — waiting for @${loan.lenderName} to approve with their PIN`}
+                          ? `Counter/Offer sent — waiting for @${loan.borrowerName} to agree or counter`
+                          : loan.borrowerAgreed
+                            ? `Terms agreed — waiting for @${loan.lenderName}'s final PIN approval`
+                            : `Request sent — waiting for @${loan.lenderName} to approve or counter`}
                       </span>
                       {handleReject && (
                         <button className="btn btn-sm btn-outline" style={{ borderColor: "#cbd5e1", color: "#64748b", fontWeight: 600 }} onClick={() => handleReject(loan._id)}>
@@ -109,17 +129,20 @@ export default function LoansSection({ loans, user, userId, open, handleReject, 
                       )}
                     </>
                   )}
-                  {loan.status === "PENDING" && !didIPropose && (
+                  {loan.status === "PENDING" && isMyTurn && (
                     <>
                       {handleReject && (
                         <button className="btn btn-sm btn-outline" style={{ borderColor: "#fecaca", color: "#dc2626", fontWeight: 600 }} onClick={() => handleReject(loan._id)}>
                           Decline
                         </button>
                       )}
+                      <button className="btn btn-sm btn-outline" style={{ borderColor: "#93c5fd", color: "#1d4ed8", fontWeight: 700, background: "#eff6ff" }} onClick={() => open("negotiate", loan)}>
+                        ✎ Counter-Offer (Duration / %)
+                      </button>
                       <button className="btn-razor" style={{ width: "auto", borderRadius: 9999, padding: "8px 18px", fontSize: 13 }} onClick={() => open("accept", loan)}>
                         {isLender
                           ? `Approve & Send ${fmt(loan.principalAmount)} (Your PIN) →`
-                          : `Accept & Receive ${fmt(loan.principalAmount)} →`}
+                          : `Agree to Terms →`}
                       </button>
                     </>
                   )}

@@ -62,6 +62,7 @@ export default function DashboardPage() {
   const [modalData, setModalData] = useState(null);
   const [sendForm, setSend] = useState({ receiverIdentifier: "", amount: "", pin: "", description: "", idempotencyKey: newIdempotencyKey() });
   const [loanForm, setLoan] = useState({ partnerUsername: "", role: "LENDER", principalAmount: "", interestRate: "5", durationUnit: "MONTHS", durationValue: "6", durationMonths: "6", deductionDayOfMonth: "5", remarks: "" });
+  const [negotiateForm, setNegotiate] = useState({ principalAmount: "", interestRate: "0", durationUnit: "DAYS", durationValue: "7", durationMonths: "1", deductionDayOfMonth: "5", negotiationNote: "" });
   const [topupAmt, setTopup] = useState("");
   const [pinInput, setPin] = useState("");
   const [txnState, setTxn] = useState({ s: "idle", m: "" });
@@ -163,7 +164,23 @@ export default function DashboardPage() {
   }, [loadAll]);
 
   const close = () => { setModal(null); setModalData(null); setTxn({ s: "idle", m: "" }); setPin(""); };
-  const open = (name, data) => { setModal(name); setModalData(data || null); setTxn({ s: "idle", m: "" }); setPin(""); };
+  const open = (name, data) => {
+    if (name === "negotiate" && data) {
+      setNegotiate({
+        principalAmount: String(data.principalAmount || ""),
+        interestRate: String(data.interestRate ?? 0),
+        durationUnit: data.durationUnit || "MONTHS",
+        durationValue: String(data.durationValue || data.durationMonths || 1),
+        durationMonths: String(data.durationMonths || 1),
+        deductionDayOfMonth: String(data.deductionDayOfMonth || 5),
+        negotiationNote: "",
+      });
+    }
+    setModal(name);
+    setModalData(data || null);
+    setTxn({ s: "idle", m: "" });
+    setPin("");
+  };
   const fmt = (n) => `₹${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const handleSend = async (e) => {
@@ -188,12 +205,29 @@ export default function DashboardPage() {
   };
 
   const handleAccept = async () => {
-    setTxn({ s: "loading", m: "Disbursing credit funds to wallet..." });
+    setTxn({ s: "loading", m: "Verifying security PIN..." });
     try {
-      await axios.post(`${API}/loans/accept/${modalData._id}`, { pin: pinInput }, auth);
-      setTxn({ s: "ok", m: "Loan activated! Funds deposited to your account." });
-      fire(); loadAll(); setTimeout(close, 1500);
-    } catch (err) { setTxn({ s: "err", m: err.response?.data?.message || "PIN verification or loan acceptance failed." }); }
+      const res = await axios.post(`${API}/loans/accept/${modalData._id}`, { pin: pinInput }, auth);
+      if (res.data?.stage === "BORROWER_AGREED") {
+        setTxn({ s: "ok", m: res.data.message || "Terms agreed! Lender has been notified to approve & send funds." });
+        loadAll({ silent: true });
+        setTimeout(close, 1700);
+      } else {
+        setTxn({ s: "ok", m: res.data?.message || "Loan activated! Funds transferred atomically." });
+        fire(); loadAll({ silent: true }); setTimeout(close, 1500);
+      }
+    } catch (err) { setTxn({ s: "err", m: err.response?.data?.message || "PIN verification or loan action failed." }); }
+  };
+
+  const handleNegotiate = async (e) => {
+    e.preventDefault();
+    setTxn({ s: "loading", m: "Sending counter-offer terms..." });
+    try {
+      const res = await axios.post(`${API}/loans/negotiate/${modalData._id}`, negotiateForm, auth);
+      setTxn({ s: "ok", m: res.data?.message || "Counter-offer sent!" });
+      loadAll({ silent: true });
+      setTimeout(close, 1300);
+    } catch (err) { setTxn({ s: "err", m: err.response?.data?.message || "Could not send counter-offer." }); }
   };
 
   const handleForeclose = async () => {
@@ -247,32 +281,26 @@ export default function DashboardPage() {
   const unreadN = notifications.filter(n => !n.isRead).length;
   const activeLoans = loans.filter(l => ["ACTIVE","OVERDUE","PENDING"].includes(l.status));
 
-  const principalAmt = Math.max(0, Number(loanForm.principalAmount) || 0);
-  const interestPct = Math.max(0, Number(loanForm.interestRate) || 0);
-  const durationUnit = loanForm.durationUnit || "MONTHS";
-  const termVal = Math.max(1, Number(loanForm.durationValue || loanForm.durationMonths || 1));
-  const totalPayable = principalAmt * (1 + interestPct / 100);
-  const interestAmount = totalPayable - principalAmt;
-  const installments = durationUnit === "DAYS" ? 1 : termVal;
-  const emiPerInstallment = totalPayable / installments;
-  const monthsEquivalent = durationUnit === "DAYS" ? termVal / 30 : durationUnit === "WEEKS" ? termVal / 4.333 : termVal;
-  const monthlyEquivalent = monthsEquivalent > 0 ? totalPayable / monthsEquivalent : totalPayable;
-  const recommendedRate =
-    durationUnit === "DAYS" ? (termVal <= 7 ? 1.5 : termVal <= 15 ? 2.5 : 4)
-    : durationUnit === "WEEKS" ? (termVal <= 2 ? 2 : termVal <= 6 ? 3.5 : 5)
-    : (termVal <= 3 ? 3 : termVal <= 6 ? 5 : 8);
-
-  const loanCalc = {
-    total: totalPayable,
-    rate: interestPct,
-    interestAmount,
-    emi: emiPerInstallment,
-    installments,
-    monthlyEquivalent,
-    recommendedRate,
-    unit: durationUnit,
-    termVal,
+  const computeLoanSummary = (form) => {
+    const p = Math.max(0, Number(form.principalAmount) || 0);
+    const r = Math.max(0, Number(form.interestRate) || 0);
+    const u = form.durationUnit || "MONTHS";
+    const tv = Math.max(1, Number(form.durationValue || form.durationMonths || 1));
+    const total = p * (1 + r / 100);
+    const interestAmount = total - p;
+    const installments = u === "DAYS" ? 1 : tv;
+    const emi = total / installments;
+    const monthsEquiv = u === "DAYS" ? tv / 30 : u === "WEEKS" ? tv / 4.333 : tv;
+    const monthlyEquivalent = monthsEquiv > 0 ? total / monthsEquiv : total;
+    const recommendedRate =
+      u === "DAYS" ? (tv <= 7 ? 1.5 : tv <= 15 ? 2.5 : 4)
+      : u === "WEEKS" ? (tv <= 2 ? 2 : tv <= 6 ? 3.5 : 5)
+      : (tv <= 3 ? 3 : tv <= 6 ? 5 : 8);
+    return { total, rate: r, interestAmount, emi, installments, monthlyEquivalent, recommendedRate, unit: u, termVal: tv };
   };
+
+  const loanCalc = computeLoanSummary(loanForm);
+  const negotiateCalc = computeLoanSummary(negotiateForm);
 
   if (loading) return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", gap: 12, background: "#f8fafc", fontFamily: "'Inter', -apple-system, sans-serif" }}>
@@ -427,7 +455,10 @@ export default function DashboardPage() {
         modal={modal} modalData={modalData} close={close} rzpCfg={rzpCfg} userId={myUserId}
         topupAmt={topupAmt} setTopup={setTopup} handleTopup={handleTopup}
         handleLoan={handleLoan} handleAccept={handleAccept} handleForeclose={handleForeclose}
-        loanForm={loanForm} setLoan={setLoan} loanCalc={loanCalc} pinInput={pinInput} setPin={setPin}
+        handleNegotiate={handleNegotiate}
+        loanForm={loanForm} setLoan={setLoan} loanCalc={loanCalc}
+        negotiateForm={negotiateForm} setNegotiate={setNegotiate} negotiateCalc={negotiateCalc}
+        pinInput={pinInput} setPin={setPin}
         txnState={txnState} StatusBar={StatusBar} fmt={fmt} Icon={Icon} ic={ic}
       />
     </>

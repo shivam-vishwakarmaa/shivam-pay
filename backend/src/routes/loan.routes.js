@@ -12,6 +12,41 @@ const { getCreditLimit } = require('../utils/creditLimit');
 const { sendPromissoryNoteEmail } = require('../utils/emailService');
 const { runInTransaction, InsufficientFundsError, StateConflictError } = require('../utils/transactionRunner');
 
+function computeLoanTerms({ principalAmount, interestRate, durationUnit, durationValue, durationMonths, deductionDayOfMonth }) {
+    const unit = ['DAYS', 'WEEKS', 'MONTHS'].includes(durationUnit) ? durationUnit : 'MONTHS';
+    const rawDuration = Number(durationValue ?? durationMonths);
+    const principal = Number(principalAmount);
+    const rate = Number(interestRate);
+    if (!principal || principal <= 0 || !rawDuration || rawDuration <= 0 || isNaN(rate) || rate < 0) {
+        return null;
+    }
+
+    const termCount = Math.max(1, Math.round(rawDuration));
+    const monthsEquivalent = unit === 'DAYS'
+        ? Number((termCount / 30).toFixed(2))
+        : unit === 'WEEKS'
+        ? Number(((termCount * 7) / 30).toFixed(2))
+        : termCount;
+    const installmentCount = unit === 'DAYS' ? 1 : termCount;
+    const interestAmount = (principal * rate) / 100;
+    const totalPayable = Number((principal + interestAmount).toFixed(2));
+    const emiAmount = Number((totalPayable / installmentCount).toFixed(2));
+
+    const now = new Date();
+    const dueDay = Number(deductionDayOfMonth) || 5;
+    let nextDueDate;
+    if (unit === 'DAYS') {
+        nextDueDate = new Date(now.getTime() + termCount * 24 * 60 * 60 * 1000);
+    } else if (unit === 'WEEKS') {
+        nextDueDate = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    } else {
+        nextDueDate = new Date(now.getFullYear(), now.getMonth() + 1, dueDay);
+    }
+    const unitLabel = unit === 'DAYS' ? `${termCount} day(s)` : unit === 'WEEKS' ? `${termCount} week(s)` : `${termCount} month(s)`;
+
+    return { principal, rate, unit, termCount, monthsEquivalent, installmentCount, interestAmount, totalPayable, emiAmount, dueDay, nextDueDate, unitLabel };
+}
+
 // Get all loans involving current user (as lender or borrower)
 router.get('/my-loans', authMiddleware, async (req, res) => {
     try {
@@ -32,12 +67,11 @@ router.post('/propose', authMiddleware, async (req, res) => {
         const currentUserId = req.user.userId;
         const { partnerUsername, role, principalAmount, interestRate, durationMonths, durationUnit, durationValue, deductionDayOfMonth, remarks } = req.body;
 
-        const unit = ['DAYS', 'WEEKS', 'MONTHS'].includes(durationUnit) ? durationUnit : 'MONTHS';
-        const rawDuration = Number(durationValue ?? durationMonths);
-
-        if (!partnerUsername || Number(principalAmount) <= 0 || !rawDuration || rawDuration <= 0 || Number(interestRate) < 0) {
+        const terms = computeLoanTerms({ principalAmount, interestRate, durationUnit, durationValue, durationMonths, deductionDayOfMonth });
+        if (!partnerUsername || !terms) {
             return res.status(400).json({ success: false, message: 'Invalid financial parameters provided.' });
         }
+        const { principal, rate, unit, termCount, monthsEquivalent, installmentCount, totalPayable, emiAmount, dueDay, nextDueDate, unitLabel } = terms;
 
         const currentUser = await User.findById(currentUserId);
         const partnerUser = await User.findOne({ 
@@ -67,20 +101,6 @@ router.post('/propose', authMiddleware, async (req, res) => {
             borrower = currentUser;
         }
 
-        const principal = Number(principalAmount);
-        const rate = Number(interestRate);
-        const termCount = Math.max(1, Math.round(rawDuration));
-        const monthsEquivalent = unit === 'DAYS'
-            ? Number((termCount / 30).toFixed(2))
-            : unit === 'WEEKS'
-            ? Number(((termCount * 7) / 30).toFixed(2))
-            : termCount;
-        const installmentCount = unit === 'DAYS' ? 1 : termCount;
-
-        const interestAmount = (principal * rate) / 100;
-        const totalPayable = Number((principal + interestAmount).toFixed(2));
-        const emiAmount = Number((totalPayable / installmentCount).toFixed(2));
-
         // Trust System: Prior transaction check
         const priorTransaction = await Transaction.findOne({
             $or: [
@@ -101,19 +121,6 @@ router.post('/propose', authMiddleware, async (req, res) => {
         if (currentExposure + totalPayable > limit) {
             return res.status(400).json({ success: false, message: `Loan rejected: this would exceed the borrower's total credit limit of ₹${limit}. Current active exposure: ₹${currentExposure}.` });
         }
-        
-        const now = new Date();
-        const dueDay = Number(deductionDayOfMonth) || 5;
-        let nextDueDate;
-        if (unit === 'DAYS') {
-            nextDueDate = new Date(now.getTime() + termCount * 24 * 60 * 60 * 1000);
-        } else if (unit === 'WEEKS') {
-            nextDueDate = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-        } else {
-            nextDueDate = new Date(now.getFullYear(), now.getMonth() + 1, dueDay);
-        }
-
-        const unitLabel = unit === 'DAYS' ? `${termCount} day(s)` : unit === 'WEEKS' ? `${termCount} week(s)` : `${termCount} month(s)`;
 
         const loan = await Loan.create({
             lenderId: lender._id,
@@ -121,6 +128,8 @@ router.post('/propose', authMiddleware, async (req, res) => {
             borrowerId: borrower._id,
             borrowerName: borrower.name || borrower.username,
             proposedBy: currentUser._id,
+            borrowerAgreed: role === 'BORROWER',
+            negotiationRound: 0,
             principalAmount: principal,
             interestRate: rate,
             durationUnit: unit,
@@ -140,8 +149,8 @@ router.post('/propose', authMiddleware, async (req, res) => {
             userId: partnerUser._id,
             title: role === 'LENDER' ? "🤝 Loan Offer Received" : "🙏 Loan Request Received",
             message: role === 'LENDER'
-                ? `${currentUser.name} (@${currentUser.username}) offered to lend you ₹${principal} at ${rate}% interest for ${unitLabel} (Installment: ₹${emiAmount}). Accept with your PIN or decline in Loans & EMI.`
-                : `${currentUser.name} (@${currentUser.username}) requested to borrow ₹${principal} from you at ${rate}% interest for ${unitLabel} (Installment: ₹${emiAmount}). Approve with your PIN or decline in Loans & EMI.`,
+                ? `${currentUser.name} (@${currentUser.username}) offered to lend you ₹${principal} at ${rate}% interest for ${unitLabel} (Installment: ₹${emiAmount}). Agree, counter-offer, or decline in Loans & EMI.`
+                : `${currentUser.name} (@${currentUser.username}) requested to borrow ₹${principal} from you at ${rate}% interest for ${unitLabel} (Installment: ₹${emiAmount}). Approve with your PIN, counter-offer, or decline in Loans & EMI.`,
             type: "LOAN_REQUEST"
         });
 
@@ -149,6 +158,92 @@ router.post('/propose', authMiddleware, async (req, res) => {
     } catch (err) {
         console.error("Loan proposal error:", err);
         res.status(500).json({ success: false, message: "Could not create loan proposal due to server error." });
+    }
+});
+
+// Negotiate / Counter-Offer Terms on a PENDING Loan (Change duration, interest %, or amount)
+router.post('/negotiate/:id', authMiddleware, async (req, res) => {
+    try {
+        const userId = req.user.userId;
+        const { principalAmount, interestRate, durationUnit, durationValue, durationMonths, deductionDayOfMonth, negotiationNote } = req.body;
+
+        const loan = await Loan.findById(req.params.id);
+        if (!loan) return res.status(404).json({ success: false, message: 'Loan proposal not found' });
+        if (loan.status !== 'PENDING') return res.status(400).json({ success: false, message: 'Only pending loan proposals can be negotiated.' });
+
+        const isLender = loan.lenderId.toString() === userId;
+        const isBorrower = loan.borrowerId.toString() === userId;
+        if (!isLender && !isBorrower) {
+            return res.status(403).json({ success: false, message: 'Forbidden: You are not part of this loan agreement.' });
+        }
+
+        if (loan.proposedBy && loan.proposedBy.toString() === userId) {
+            return res.status(400).json({ success: false, message: 'Waiting for the other party to respond to your current terms before modifying again.' });
+        }
+
+        const terms = computeLoanTerms({
+            principalAmount: principalAmount ?? loan.principalAmount,
+            interestRate: interestRate ?? loan.interestRate,
+            durationUnit: durationUnit ?? loan.durationUnit,
+            durationValue: durationValue ?? loan.durationValue,
+            durationMonths: durationMonths ?? loan.durationMonths,
+            deductionDayOfMonth: deductionDayOfMonth ?? loan.deductionDayOfMonth
+        });
+        if (!terms) {
+            return res.status(400).json({ success: false, message: 'Invalid negotiated loan terms.' });
+        }
+
+        const lender = await User.findById(loan.lenderId);
+        const borrower = await User.findById(loan.borrowerId);
+        const currentUser = isLender ? lender : borrower;
+        const otherUser = isLender ? borrower : lender;
+
+        if (isLender && (lender.bankbalance || 0) < terms.principal) {
+            return res.status(400).json({
+                success: false,
+                message: `Insufficient wallet balance (₹${Number(lender.bankbalance || 0).toFixed(2)}) for a ₹${terms.principal.toFixed(2)} loan.`
+            });
+        }
+
+        const limit = getCreditLimit(borrower.trustScore || 50);
+        const borrowerActiveLoans = await Loan.find({ borrowerId: borrower._id, status: { $in: ['ACTIVE', 'OVERDUE'] } });
+        const currentExposure = borrowerActiveLoans.reduce((sum, l) => sum + l.remainingAmount, 0);
+        if (currentExposure + terms.totalPayable > limit) {
+            return res.status(400).json({
+                success: false,
+                message: `Counter-offer exceeds borrower's total credit limit of ₹${limit}.`
+            });
+        }
+
+        loan.principalAmount = terms.principal;
+        loan.interestRate = terms.rate;
+        loan.durationUnit = terms.unit;
+        loan.durationValue = terms.termCount;
+        loan.durationMonths = terms.monthsEquivalent;
+        loan.totalPayableAmount = terms.totalPayable;
+        loan.emiAmount = terms.emiAmount;
+        loan.remainingInstallments = terms.installmentCount;
+        loan.remainingAmount = terms.totalPayable;
+        loan.deductionDayOfMonth = terms.dueDay;
+        loan.nextDueDate = terms.nextDueDate;
+        loan.proposedBy = currentUser._id;
+        loan.borrowerAgreed = isBorrower; // true if borrower proposed these counter terms; false if lender proposed
+        loan.negotiationRound = (loan.negotiationRound || 0) + 1;
+        if (negotiationNote !== undefined) loan.negotiationNote = String(negotiationNote).trim();
+        await loan.save();
+
+        const noteText = loan.negotiationNote ? ` Note: "${loan.negotiationNote}".` : '';
+        await Notification.create({
+            userId: otherUser._id,
+            title: "💬 Counter-Offer Received",
+            message: `${currentUser.name} (@${currentUser.username}) proposed updated terms: ₹${terms.principal} at ${terms.rate}% interest for ${terms.unitLabel} (Installment: ₹${terms.emiAmount}).${noteText} Open Loans & EMI to agree, counter-offer, or decline.`,
+            type: "LOAN_REQUEST"
+        });
+
+        res.json({ success: true, message: `Counter-offer sent to @${otherUser.username}!`, loan });
+    } catch (err) {
+        console.error("Loan negotiate error:", err);
+        res.status(500).json({ success: false, message: "Could not send counter-offer due to server error." });
     }
 });
 
@@ -201,6 +296,39 @@ router.post('/accept/:id', authMiddleware, pinLimiter, async (req, res) => {
 
         const lender = await User.findById(loan.lenderId);
         const borrower = await User.findById(loan.borrowerId);
+
+        // Two-step final approval:
+        // 1) If the Borrower is responding to a Lender offer/counter-offer (caller is borrowerId),
+        //    record borrowerAgreed = true and hand the final turn back to the Lender so the Lender
+        //    is notified and can Approve & Send (with Lender PIN) or Decline.
+        if (loan.borrowerId.toString() === userId) {
+            loan.borrowerAgreed = true;
+            loan.proposedBy = loan.borrowerId;
+            await loan.save();
+
+            const unit = loan.durationUnit || 'MONTHS';
+            const termVal = loan.durationValue || loan.durationMonths || 1;
+            const termStr = unit === 'DAYS' ? `${termVal} day(s)` : unit === 'WEEKS' ? `${termVal} week(s)` : `${termVal} month(s)`;
+
+            await Notification.create({
+                userId: loan.lenderId,
+                title: "✅ Borrower Agreed to Loan Terms",
+                message: `${borrower.name} (@${borrower.username}) agreed to ₹${loan.principalAmount} at ${loan.interestRate}% interest over ${termStr}. Open Loans & EMI to Approve & Send funds with your PIN or Decline.`,
+                type: "LOAN_REQUEST"
+            });
+
+            return res.json({
+                success: true,
+                stage: 'BORROWER_AGREED',
+                message: `You agreed to the terms! @${lender.username} has been notified to give final PIN approval & transfer ₹${loan.principalAmount}.`,
+                loan
+            });
+        }
+
+        // 2) Only the Lender can finalize and disburse funds, and only once the Borrower has agreed.
+        if (loan.lenderId.toString() !== userId || (!loan.borrowerAgreed && loan.proposedBy && loan.proposedBy.toString() === userId)) {
+            return res.status(403).json({ success: false, message: "Waiting for borrower to agree to your latest terms before funds can be disbursed." });
+        }
 
         // Trust System: Re-evaluate credit limit at time of acceptance
         const limit = getCreditLimit(borrower.trustScore || 50);
@@ -301,7 +429,7 @@ router.post('/accept/:id', authMiddleware, pinLimiter, async (req, res) => {
         // promissory note for a disbursement that got rolled back.
         sendPromissoryNoteEmail(lender, borrower, activatedLoan).catch(err => console.error('Background note email failed:', err));
 
-        res.json({ success: true, message: 'Loan activated and funds disbursed atomically!', loan: activatedLoan });
+        res.json({ success: true, stage: 'DISBURSED', message: 'Loan activated and funds disbursed atomically!', loan: activatedLoan });
     } catch (err) {
         console.error("Loan accept error:", err);
         res.status(500).json({ success: false, message: "Loan processing failed due to internal server error." });

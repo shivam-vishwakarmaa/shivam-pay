@@ -1,11 +1,170 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { API } from "../../config/api";
+function LoanTermsEditor({ form, setForm, calc, fmt, roleMode }) {
+  const unit = form.durationUnit || "MONTHS";
+  const presets = unit === "DAYS" ? [3, 7, 14, 21, 30] : unit === "WEEKS" ? [1, 2, 4, 8, 12] : [1, 3, 6, 12, 24];
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div>
+        <label className="label">Principal Amount (₹)</label>
+        <input className="input" type="number" min="1" required placeholder="5000" style={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, fontSize: 18 }} value={form.principalAmount} onChange={e => setForm({ ...form, principalAmount: e.target.value })} />
+      </div>
+
+      {/* Flexible Loan Duration Unit: Days / Weeks / Months */}
+      <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 14, padding: 14 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 8, flexWrap: "wrap" }}>
+          <label className="label" style={{ margin: 0 }}>Loan Tenure</label>
+          <div style={{ display: "flex", gap: 4, background: "#e2e8f0", padding: 3, borderRadius: 9999 }}>
+            {[
+              { u: "DAYS", lbl: "Days", defVal: "7", defRate: roleMode === "BORROWER" ? "0" : "1.5" },
+              { u: "WEEKS", lbl: "Weeks", defVal: "4", defRate: roleMode === "BORROWER" ? "0" : "3.5" },
+              { u: "MONTHS", lbl: "Months", defVal: "6", defRate: roleMode === "BORROWER" ? "0" : "5" },
+            ].map(opt => {
+              const active = unit === opt.u;
+              return (
+                <button
+                  key={opt.u}
+                  type="button"
+                  onClick={() => setForm({ ...form, durationUnit: opt.u, durationValue: opt.defVal, durationMonths: opt.u === "MONTHS" ? opt.defVal : String(Math.max(1, Math.round(Number(opt.defVal) / (opt.u === "DAYS" ? 30 : 4.33)))), interestRate: roleMode === "NEGOTIATE" ? form.interestRate : opt.defRate })}
+                  style={{ padding: "5px 12px", borderRadius: 9999, border: "none", fontSize: 12, fontWeight: 700, cursor: "pointer", background: active ? "#1d4ed8" : "transparent", color: active ? "#ffffff" : "#475569", transition: "all 0.15s" }}
+                >
+                  {opt.lbl}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+          {presets.map(v => {
+            const active = Number(form.durationValue || form.durationMonths) === v;
+            const autoRate = unit === "DAYS" ? (v <= 7 ? 1.5 : v <= 15 ? 2.5 : 4) : unit === "WEEKS" ? (v <= 2 ? 2 : v <= 6 ? 3.5 : 5) : (v <= 3 ? 3 : v <= 6 ? 5 : 8);
+            return (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setForm({ ...form, durationValue: String(v), durationMonths: unit === "MONTHS" ? String(v) : form.durationMonths, ...(roleMode === "LENDER" ? { interestRate: String(autoRate) } : {}) })}
+                style={{ padding: "4px 10px", borderRadius: 9999, border: `1px solid ${active ? "#2563eb" : "#cbd5e1"}`, background: active ? "#eff6ff" : "#ffffff", color: active ? "#1d4ed8" : "#475569", fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}
+              >
+                {v} {unit === "DAYS" ? (v === 1 ? "Day" : "Days") : unit === "WEEKS" ? (v === 1 ? "Wk" : "Wks") : (v === 1 ? "Mo" : "Mos")}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <input
+            className="calc-range"
+            type="range"
+            min="1"
+            max={unit === "DAYS" ? 90 : unit === "WEEKS" ? 52 : 60}
+            value={form.durationValue || form.durationMonths || 1}
+            onChange={e => setForm({ ...form, durationValue: e.target.value, durationMonths: unit === "MONTHS" ? e.target.value : form.durationMonths })}
+          />
+          <input
+            className="input"
+            type="number"
+            min="1"
+            max={unit === "DAYS" ? 365 : unit === "WEEKS" ? 104 : 60}
+            required
+            style={{ width: 76, textAlign: "center", fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, padding: "7px 8px" }}
+            value={form.durationValue || form.durationMonths}
+            onChange={e => setForm({ ...form, durationValue: e.target.value, durationMonths: unit === "MONTHS" ? e.target.value : form.durationMonths })}
+          />
+        </div>
+      </div>
+
+      {/* Smart Interest Rate Slider + Live Auto-EMI Recommendation */}
+      <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 14, padding: 14 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
+          <label className="label" style={{ margin: 0 }}>
+            {roleMode === "BORROWER" ? "Optional Interest You Offer (%)" : "Interest Rate (%)"}
+          </label>
+          <button
+            type="button"
+            onClick={() => setForm({ ...form, interestRate: String(roleMode === "BORROWER" ? 0 : calc.recommendedRate) })}
+            style={{ background: "#dbeafe", color: "#1e40af", border: "none", borderRadius: 9999, padding: "3px 10px", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+          >
+            {roleMode === "BORROWER" ? "✨ Set 0% Interest-Free" : `✨ Use Recommended (${calc.recommendedRate}%)`}
+          </button>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
+          <input
+            className="calc-range"
+            type="range"
+            min="0"
+            max="25"
+            step="0.5"
+            value={form.interestRate}
+            onChange={e => setForm({ ...form, interestRate: e.target.value })}
+          />
+          <input
+            className="input"
+            type="number"
+            step="0.1"
+            min="0"
+            max="100"
+            required
+            style={{ width: 76, textAlign: "center", fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, padding: "7px 8px" }}
+            value={form.interestRate}
+            onChange={e => setForm({ ...form, interestRate: e.target.value })}
+          />
+        </div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {(roleMode === "BORROWER" ? [0, 1, 2, 5] : [0, 2, 5, 10]).map(r => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => setForm({ ...form, interestRate: String(r) })}
+              style={{ padding: "3px 9px", borderRadius: 9999, border: `1px solid ${Number(form.interestRate) === r ? "#2563eb" : "#cbd5e1"}`, background: Number(form.interestRate) === r ? "#eff6ff" : "#ffffff", color: Number(form.interestRate) === r ? "#1d4ed8" : "#475569", fontSize: 11, fontWeight: 600, cursor: "pointer" }}
+            >
+              {r === 0 ? "0% Interest-Free" : `${r}%`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {unit === "MONTHS" ? (
+        <div>
+          <label className="label">Monthly Auto-Debit Day</label>
+          <select className="input" value={form.deductionDayOfMonth} onChange={e => setForm({ ...form, deductionDayOfMonth: e.target.value })}>
+            {[1,5,10,15,20,25,28].map(d => <option key={d} value={d}>{d}th of every month</option>)}
+          </select>
+        </div>
+      ) : (
+        <div style={{ fontSize: 12, color: "#475569", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "8px 12px", fontWeight: 500 }}>
+          {unit === "DAYS"
+            ? `⚡ Full maturity settlement auto-scheduled ${calc.termVal} day(s) after approval.`
+            : `⚡ Weekly EMI installments auto-deducted every 7 days for ${calc.termVal} week(s).`}
+        </div>
+      )}
+
+      {Number(form.principalAmount) > 0 && (
+        <div style={{ background: "linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%)", border: "1px solid #bfdbfe", borderRadius: 14, padding: "14px 16px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          {[
+            ["Total Payable", fmt(calc.total)],
+            [calc.unit === "DAYS" ? "Single Due Settlement" : calc.unit === "WEEKS" ? "Weekly EMI" : "Monthly EMI", fmt(calc.emi)],
+            [`Interest (${calc.rate ?? 0}%)`, `+${fmt(calc.interestAmount)}`],
+            [calc.unit !== "MONTHS" ? "Equiv. Monthly EMI Pace" : "Repayment Schedule", calc.unit !== "MONTHS" ? `${fmt(calc.monthlyEquivalent)}/mo` : `${calc.termVal} monthly EMIs`],
+          ].map(([l, v]) => (
+            <div key={l}>
+              <div style={{ fontSize: 10.5, color: "#1e40af", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em" }}>{l}</div>
+              <div style={{ fontSize: 15.5, fontWeight: 800, color: "#0f172a", fontFamily: "'JetBrains Mono', monospace", marginTop: 2 }}>{v}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function DashboardModals({
   modal, modalData, close, rzpCfg, userId, topupAmt, setTopup,
-  handleTopup, handleLoan, handleAccept, handleForeclose,
-  loanForm, setLoan, loanCalc, pinInput, setPin,
-  txnState, StatusBar, fmt, Icon, ic
+  handleTopup, handleLoan, handleAccept, handleForeclose, handleNegotiate,
+  loanForm, setLoan, loanCalc, negotiateForm, setNegotiate, negotiateCalc,
+  pinInput, setPin, txnState, StatusBar, fmt, Icon, ic
 }) {
   const [trustProfile, setTrustProfile] = useState(null);
   const [loadingTrust, setLoadingTrust] = useState(false);
@@ -126,159 +285,7 @@ export default function DashboardModals({
                   )}
                 </div>
               )}
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                <div>
-                  <label className="label">Principal Amount (₹)</label>
-                  <input className="input" type="number" min="1" required placeholder="5000" style={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, fontSize: 18 }} value={loanForm.principalAmount} onChange={e => setLoan({ ...loanForm, principalAmount: e.target.value })} />
-                </div>
-
-                {/* Flexible Loan Duration Unit: Days / Weeks / Months */}
-                <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 14, padding: 14 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 8, flexWrap: "wrap" }}>
-                    <label className="label" style={{ margin: 0 }}>Loan Tenure</label>
-                    <div style={{ display: "flex", gap: 4, background: "#e2e8f0", padding: 3, borderRadius: 9999 }}>
-                      {[
-                        { u: "DAYS", lbl: "Days", defVal: "7", defRate: "1.5" },
-                        { u: "WEEKS", lbl: "Weeks", defVal: "4", defRate: "3.5" },
-                        { u: "MONTHS", lbl: "Months", defVal: "6", defRate: "5" },
-                      ].map(opt => {
-                        const active = (loanForm.durationUnit || "MONTHS") === opt.u;
-                        return (
-                          <button
-                            key={opt.u}
-                            type="button"
-                            onClick={() => setLoan({ ...loanForm, durationUnit: opt.u, durationValue: opt.defVal, durationMonths: opt.u === "MONTHS" ? opt.defVal : String(Math.max(1, Math.round(Number(opt.defVal) / (opt.u === "DAYS" ? 30 : 4.33)))), interestRate: opt.defRate })}
-                            style={{ padding: "5px 12px", borderRadius: 9999, border: "none", fontSize: 12, fontWeight: 700, cursor: "pointer", background: active ? "#1d4ed8" : "transparent", color: active ? "#ffffff" : "#475569", transition: "all 0.15s" }}
-                          >
-                            {opt.lbl}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Quick duration chips + direct input + slider */}
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-                    {((loanForm.durationUnit || "MONTHS") === "DAYS" ? [3, 7, 14, 21, 30] : (loanForm.durationUnit || "MONTHS") === "WEEKS" ? [1, 2, 4, 8, 12] : [1, 3, 6, 12, 24]).map(v => {
-                      const unit = loanForm.durationUnit || "MONTHS";
-                      const active = Number(loanForm.durationValue || loanForm.durationMonths) === v;
-                      const autoRate = unit === "DAYS" ? (v <= 7 ? 1.5 : v <= 15 ? 2.5 : 4) : unit === "WEEKS" ? (v <= 2 ? 2 : v <= 6 ? 3.5 : 5) : (v <= 3 ? 3 : v <= 6 ? 5 : 8);
-                      return (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={() => setLoan({ ...loanForm, durationValue: String(v), durationMonths: unit === "MONTHS" ? String(v) : loanForm.durationMonths, interestRate: String(autoRate) })}
-                          style={{ padding: "4px 10px", borderRadius: 9999, border: `1px solid ${active ? "#2563eb" : "#cbd5e1"}`, background: active ? "#eff6ff" : "#ffffff", color: active ? "#1d4ed8" : "#475569", fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}
-                        >
-                          {v} {unit === "DAYS" ? (v === 1 ? "Day" : "Days") : unit === "WEEKS" ? (v === 1 ? "Wk" : "Wks") : (v === 1 ? "Mo" : "Mos")}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <input
-                      className="calc-range"
-                      type="range"
-                      min="1"
-                      max={(loanForm.durationUnit || "MONTHS") === "DAYS" ? 90 : (loanForm.durationUnit || "MONTHS") === "WEEKS" ? 52 : 60}
-                      value={loanForm.durationValue || loanForm.durationMonths || 1}
-                      onChange={e => setLoan({ ...loanForm, durationValue: e.target.value, durationMonths: (loanForm.durationUnit || "MONTHS") === "MONTHS" ? e.target.value : loanForm.durationMonths })}
-                    />
-                    <input
-                      className="input"
-                      type="number"
-                      min="1"
-                      max={(loanForm.durationUnit || "MONTHS") === "DAYS" ? 365 : (loanForm.durationUnit || "MONTHS") === "WEEKS" ? 104 : 60}
-                      required
-                      style={{ width: 76, textAlign: "center", fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, padding: "7px 8px" }}
-                      value={loanForm.durationValue || loanForm.durationMonths}
-                      onChange={e => setLoan({ ...loanForm, durationValue: e.target.value, durationMonths: (loanForm.durationUnit || "MONTHS") === "MONTHS" ? e.target.value : loanForm.durationMonths })}
-                    />
-                  </div>
-                </div>
-
-                {/* Smart Interest Rate Slider + Live Auto-EMI Recommendation */}
-                <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 14, padding: 14 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
-                    <label className="label" style={{ margin: 0 }}>
-                      {loanForm.role === "BORROWER" ? "Optional Interest You Offer (%)" : "Interest Rate (%)"}
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setLoan({ ...loanForm, interestRate: String(loanForm.role === "BORROWER" ? 0 : loanCalc.recommendedRate) })}
-                      style={{ background: "#dbeafe", color: "#1e40af", border: "none", borderRadius: 9999, padding: "3px 10px", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
-                    >
-                      {loanForm.role === "BORROWER" ? "✨ Set 0% Interest-Free" : `✨ Use Recommended (${loanCalc.recommendedRate}%)`}
-                    </button>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
-                    <input
-                      className="calc-range"
-                      type="range"
-                      min="0"
-                      max="25"
-                      step="0.5"
-                      value={loanForm.interestRate}
-                      onChange={e => setLoan({ ...loanForm, interestRate: e.target.value })}
-                    />
-                    <input
-                      className="input"
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      max="100"
-                      required
-                      style={{ width: 76, textAlign: "center", fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, padding: "7px 8px" }}
-                      value={loanForm.interestRate}
-                      onChange={e => setLoan({ ...loanForm, interestRate: e.target.value })}
-                    />
-                  </div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {(loanForm.role === "BORROWER" ? [0, 1, 2, 5] : [0, 2, 5, 10]).map(r => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setLoan({ ...loanForm, interestRate: String(r) })}
-                        style={{ padding: "3px 9px", borderRadius: 9999, border: `1px solid ${Number(loanForm.interestRate) === r ? "#2563eb" : "#cbd5e1"}`, background: Number(loanForm.interestRate) === r ? "#eff6ff" : "#ffffff", color: Number(loanForm.interestRate) === r ? "#1d4ed8" : "#475569", fontSize: 11, fontWeight: 600, cursor: "pointer" }}
-                      >
-                        {r === 0 ? "0% Interest-Free" : `${r}%`}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {(loanForm.durationUnit || "MONTHS") === "MONTHS" ? (
-                  <div>
-                    <label className="label">Monthly Auto-Debit Day</label>
-                    <select className="input" value={loanForm.deductionDayOfMonth} onChange={e => setLoan({ ...loanForm, deductionDayOfMonth: e.target.value })}>
-                      {[1,5,10,15,20,25,28].map(d => <option key={d} value={d}>{d}th of every month</option>)}
-                    </select>
-                  </div>
-                ) : (
-                  <div style={{ fontSize: 12, color: "#475569", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "8px 12px", fontWeight: 500 }}>
-                    {loanForm.durationUnit === "DAYS"
-                      ? `⚡ Full maturity settlement auto-scheduled ${loanCalc.termVal} day(s) after approval.`
-                      : `⚡ Weekly EMI installments auto-deducted every 7 days for ${loanCalc.termVal} week(s).`}
-                  </div>
-                )}
-              </div>
-
-              {Number(loanForm.principalAmount) > 0 && (
-                <div style={{ background: "linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%)", border: "1px solid #bfdbfe", borderRadius: 14, padding: "14px 16px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                  {[
-                    ["Total Payable", fmt(loanCalc.total)],
-                    [loanCalc.unit === "DAYS" ? "Single Due Settlement" : loanCalc.unit === "WEEKS" ? "Weekly EMI" : "Monthly EMI", fmt(loanCalc.emi)],
-                    [`Interest (${loanCalc.rate ?? 0}%)`, `+${fmt(loanCalc.interestAmount)}`],
-                    [loanCalc.unit !== "MONTHS" ? "Equiv. Monthly EMI Pace" : "Repayment Schedule", loanCalc.unit !== "MONTHS" ? `${fmt(loanCalc.monthlyEquivalent)}/mo` : `${loanCalc.termVal} monthly EMIs`],
-                  ].map(([l, v]) => (
-                    <div key={l}>
-                      <div style={{ fontSize: 10.5, color: "#1e40af", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em" }}>{l}</div>
-                      <div style={{ fontSize: 15.5, fontWeight: 800, color: "#0f172a", fontFamily: "'JetBrains Mono', monospace", marginTop: 2 }}>{v}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <LoanTermsEditor form={loanForm} setForm={setLoan} calc={loanCalc} fmt={fmt} roleMode={loanForm.role} />
               <div>
                 <label className="label">Loan Title or Purpose (optional)</label>
                 <input className="input" placeholder="e.g. Hostel fee / Emergency split" value={loanForm.remarks} onChange={e => setLoan({ ...loanForm, remarks: e.target.value })} />
@@ -292,6 +299,39 @@ export default function DashboardModals({
         </div>
       )}
 
+      {/* Negotiate / Counter-Offer Modal */}
+      {modal === "negotiate" && modalData && (
+        <div className="modal-overlay" onClick={e => e.target === e.currentTarget && close()}>
+          <div className="modal" style={{ maxWidth: 500, maxHeight: "90vh", overflowY: "auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#0f172a", letterSpacing: "-0.3px" }}>
+                  Counter-Offer Terms (Round {(modalData.negotiationRound || 0) + 1})
+                </h3>
+                <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "#64748b" }}>
+                  Adjust amount, duration, or interest rate. The other user will be notified to agree or respond.
+                </p>
+              </div>
+              <button className="btn btn-ghost btn-sm" onClick={close} style={{ padding: 6, color: "#888888" }}><Icon d={ic.x} size={18} /></button>
+            </div>
+            <form onSubmit={handleNegotiate} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <LoanTermsEditor form={negotiateForm} setForm={setNegotiate} calc={negotiateCalc} fmt={fmt} roleMode="NEGOTIATE" />
+              <div>
+                <label className="label">Message / Reason for Changes (optional)</label>
+                <input className="input" placeholder="e.g. Can do 3% interest over 14 days" value={negotiateForm.negotiationNote} onChange={e => setNegotiate({ ...negotiateForm, negotiationNote: e.target.value })} />
+              </div>
+              <StatusBar />
+              <div style={{ display: "flex", gap: 10 }}>
+                <button type="button" className="btn btn-outline" style={{ flex: 1, borderRadius: 9999 }} onClick={close}>Cancel</button>
+                <button className="btn-razor" type="submit" disabled={txnState.s === "loading"} style={{ flex: 2, borderRadius: 9999, padding: "11px 18px" }}>
+                  {txnState.s === "loading" ? "Sending Counter-Offer..." : "Send Counter-Offer →"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Accept / Approve Loan Modal */}
       {modal === "accept" && modalData && (() => {
         const isApprovingLender = userId ? String(modalData.lenderId) === String(userId) : false;
@@ -300,7 +340,7 @@ export default function DashboardModals({
           <div className="modal">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
               <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#0f172a" }}>
-                {isApprovingLender ? "Approve & Send Loan Funds" : "Accept Loan Offer & Receive Funds"}
+                {isApprovingLender ? "Approve & Send Loan Funds" : "Review & Agree to Loan Terms"}
               </h3>
               <button className="btn btn-ghost btn-sm" onClick={close} style={{ padding: 6, color: "#888888" }}><Icon d={ic.x} size={18} /></button>
             </div>
@@ -308,17 +348,18 @@ export default function DashboardModals({
               {isApprovingLender ? (
                 <>⚠️ <b>{fmt(modalData.principalAmount)}</b> will be deducted from <b>YOUR wallet</b> and transferred to <b>@{modalData.borrowerName}</b> at <b>{modalData.interestRate ?? 0}% interest</b> (Total repayable to you: <b>{fmt(modalData.totalPayableAmount)}</b>).</>
               ) : (
-                <>⚡ <b>{fmt(modalData.principalAmount)}</b> will be credited to your wallet from <b>@{modalData.lenderName}</b> at <b>{modalData.interestRate ?? 0}% interest</b>.{" "}
+                <>⚡ Terms: Borrow <b>{fmt(modalData.principalAmount)}</b> from <b>@{modalData.lenderName}</b> at <b>{modalData.interestRate ?? 0}% interest</b>.{" "}
                 {modalData.durationUnit === "DAYS"
-                  ? <>Full settlement of <b>{fmt(modalData.totalPayableAmount)}</b> will auto-deduct in <b>{modalData.durationValue || 1} day(s)</b>.</>
+                  ? <>Full settlement of <b>{fmt(modalData.totalPayableAmount)}</b> due in <b>{modalData.durationValue || 1} day(s)</b>.</>
                   : modalData.durationUnit === "WEEKS"
-                    ? <>Weekly EMI of <b>{fmt(modalData.emiAmount)}</b> will auto-deduct every 7 days for <b>{modalData.durationValue} week(s)</b>.</>
-                    : <>Monthly EMI of <b>{fmt(modalData.emiAmount)}</b> will auto-deduct on day {modalData.deductionDayOfMonth} of each month.</>}</>
+                    ? <>Weekly EMI of <b>{fmt(modalData.emiAmount)}</b> for <b>{modalData.durationValue} week(s)</b>.</>
+                    : <>Monthly EMI of <b>{fmt(modalData.emiAmount)}</b> on day {modalData.deductionDayOfMonth} of each month.</>}{" "}
+                After you agree with your PIN, <b>@{modalData.lenderName}</b> will be notified to give final PIN approval &amp; send funds.</>
               )}
             </div>
             <div>
               <label className="label">
-                {isApprovingLender ? "Enter YOUR 4-Digit Security PIN to Send Funds" : "Enter YOUR 4-Digit Security PIN to Accept Loan"}
+                {isApprovingLender ? "Enter YOUR 4-Digit Security PIN to Send Funds" : "Enter YOUR 4-Digit Security PIN to Agree"}
               </label>
               <input className="input" type="password" inputMode="numeric" pattern="[0-9]*" autoComplete="one-time-code" readOnly onFocus={e => e.target.removeAttribute("readonly")} maxLength={4} placeholder="••••" autoFocus style={{ width: "100%", maxWidth: 160, textAlign: "center", fontSize: 22, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 10, fontWeight: 700, margin: "0 auto", display: "block" }}
                 value={pinInput} onChange={e => setPin(e.target.value.replace(/\D/g, ""))} />
@@ -327,7 +368,7 @@ export default function DashboardModals({
             <div style={{ display: "flex", gap: 12, marginTop: 22 }}>
               <button type="button" className="btn btn-outline" style={{ flex: 1, borderRadius: 9999 }} onClick={close}>Cancel</button>
               <button type="button" className="btn-razor" style={{ flex: 2, borderRadius: 9999, padding: "10px 18px" }} onClick={handleAccept} disabled={txnState.s === "loading" || pinInput.length !== 4}>
-                {txnState.s === "loading" ? "Disbursing Funds..." : isApprovingLender ? `Send ${fmt(modalData.principalAmount)} →` : `Accept & Receive →`}
+                {txnState.s === "loading" ? "Processing..." : isApprovingLender ? `Send ${fmt(modalData.principalAmount)} →` : `Agree & Notify Lender →`}
               </button>
             </div>
           </div>
