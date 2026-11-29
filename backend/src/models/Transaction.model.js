@@ -24,6 +24,10 @@ const transactionSchema = mongoose.Schema({
     description: String,
     status: { type: String, enum: ['SUCCESS', 'FAILED', 'PENDING'], default: 'SUCCESS' },
     mode: { type: String, enum: ['DEMO', 'REAL'], default: 'DEMO' },
+    senderBalanceBefore: { type: Number },
+    senderBalanceAfter: { type: Number },
+    receiverBalanceBefore: { type: Number },
+    receiverBalanceAfter: { type: Number },
     // Unique at the DB level (not just checked-then-inserted in app code) so that
     // two concurrent requests for the same gateway payment/EMI tick/client retry
     // can never both insert a ledger row — the second write fails with E11000

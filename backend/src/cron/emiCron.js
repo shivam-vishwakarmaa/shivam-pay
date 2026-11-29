@@ -134,10 +134,10 @@ async function runEmiDeductionEngine() {
                     const freshBorrower = await User.findById(loan.borrowerId).session(session);
 
                     if (updatedBorrower) {
-                        await User.findByIdAndUpdate(
+                        const updatedLender = await User.findByIdAndUpdate(
                             loan.lenderId,
                             { $inc: { bankbalance: emiAmount } },
-                            { session }
+                            { new: true, session }
                         );
 
                         freshLoan.remainingInstallments -= 1;
@@ -186,6 +186,10 @@ async function runEmiDeductionEngine() {
                             description: `Automated EMI payment for Loan #${loan._id.toString().slice(-6)} to ${lender.name}`,
                             status: 'SUCCESS',
                             mode: loan.mode || borrower.walletMode || 'DEMO',
+                            senderBalanceBefore: Number((updatedBorrower.bankbalance + emiAmount).toFixed(2)),
+                            senderBalanceAfter: updatedBorrower.bankbalance,
+                            receiverBalanceBefore: Number((updatedLender.bankbalance - emiAmount).toFixed(2)),
+                            receiverBalanceAfter: updatedLender.bankbalance,
                             referenceId: refId
                         }], { session });
 

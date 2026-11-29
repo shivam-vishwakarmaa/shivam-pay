@@ -83,6 +83,8 @@ router.post("/demo-topup", authMiddleware, paymentLimiter, async (req, res) => {
         description: `Fake test balance added in Sandbox Mode. Ref: ${refId}`,
         status: "SUCCESS",
         mode: "DEMO",
+        receiverBalanceBefore: Number((u.bankbalance - amountNum).toFixed(2)),
+        receiverBalanceAfter: u.bankbalance,
         referenceId: refId,
       }], { session });
 
@@ -281,6 +283,8 @@ router.post("/verify", authMiddleware, paymentLimiter, async (req, res) => {
           description: `Verified top-up via Razorpay Gateway. Ref: ${refId}`,
           status: "SUCCESS",
           mode: "REAL",
+          receiverBalanceBefore: wasDemo ? 0 : Number((updatedUser.bankbalance - verifiedAmountRupees).toFixed(2)),
+          receiverBalanceAfter: updatedUser.bankbalance,
           referenceId: refId,
         }], { session });
 

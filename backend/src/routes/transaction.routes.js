@@ -129,10 +129,10 @@ router.post("/payment", authMiddleware, paymentLimiter, async (req, res) => {
         throw new InsufficientFundsError("Insufficient balance at transaction execution time. Transfer failed.");
       }
 
-      await User.findByIdAndUpdate(
+      const updatedReceiver = await User.findByIdAndUpdate(
         receiver._id,
         { $inc: { bankbalance: transferAmount } },
-        { session }
+        { new: true, session }
       );
 
       const [txn] = await Transaction.create([{
@@ -148,6 +148,10 @@ router.post("/payment", authMiddleware, paymentLimiter, async (req, res) => {
         description: description || `Transfer to ${receiver.name || receiver.username}`,
         status: 'SUCCESS',
         mode: senderMode,
+        senderBalanceBefore: Number((updatedSender.bankbalance + transferAmount).toFixed(2)),
+        senderBalanceAfter: updatedSender.bankbalance,
+        receiverBalanceBefore: Number((updatedReceiver.bankbalance - transferAmount).toFixed(2)),
+        receiverBalanceAfter: updatedReceiver.bankbalance,
         referenceId: refId,
         idempotencyKey: idempotencyKey || undefined
       }], { session });

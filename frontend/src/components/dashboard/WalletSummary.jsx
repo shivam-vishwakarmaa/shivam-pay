@@ -1,6 +1,6 @@
 import React from "react";
 
-export default function WalletSummary({ user, transactions, open, setTopup, setTab, fmt, Icon, ic }) {
+export default function WalletSummary({ user, userId, transactions, open, setTopup, setTab, fmt, Icon, ic }) {
   return (
     <div style={{ maxWidth: 860, margin: "0 auto" }}>
       {/* Balance & Add Money Banner */}
@@ -91,7 +91,13 @@ export default function WalletSummary({ user, transactions, open, setTopup, setT
               </thead>
               <tbody>
                 {transactions.slice(0, 6).map(t => {
-                  const out = t.senderName === user.name || t.senderName === user.username;
+                  const out = userId && t.senderId
+                    ? String(t.senderId) === String(userId)
+                    : (t.senderName === user.name || t.senderName === user.username);
+                  const balBefore = out ? t.senderBalanceBefore : t.receiverBalanceBefore;
+                  const balAfter = out ? t.senderBalanceAfter : t.receiverBalanceAfter;
+                  const hasBalSnapshot = typeof balBefore === "number" && typeof balAfter === "number";
+
                   return (
                     <tr key={t._id} onClick={() => open("receipt", t)} style={{ cursor: "pointer" }}>
                       <td>
@@ -106,8 +112,15 @@ export default function WalletSummary({ user, transactions, open, setTopup, setT
                         </div>
                       </td>
                       <td style={{ fontSize: 12.5, color: "#667085" }}>{new Date(t.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
-                      <td style={{ textAlign: "right", fontWeight: 700, fontFamily: "JetBrains Mono, monospace", fontSize: 14, color: out ? "#c50000" : "#2b8a3e" }}>
-                        {out ? "-" : "+"}{fmt(t.amount)}
+                      <td style={{ textAlign: "right" }}>
+                        <div style={{ fontWeight: 700, fontFamily: "JetBrains Mono, monospace", fontSize: 14, color: out ? "#c50000" : "#2b8a3e" }}>
+                          {out ? "-" : "+"}{fmt(t.amount)}
+                        </div>
+                        {hasBalSnapshot && (
+                          <div style={{ fontSize: 11, color: "#64748b", fontFamily: "JetBrains Mono, monospace", marginTop: 2 }}>
+                            {fmt(balBefore)} → <b style={{ color: "#0f172a" }}>{fmt(balAfter)}</b>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );

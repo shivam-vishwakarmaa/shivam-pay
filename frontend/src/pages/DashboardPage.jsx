@@ -473,10 +473,10 @@ export default function DashboardPage() {
               </div>
             )}
             <div key={tab} className="tab-enter">
-              {tab === "HOME" && <WalletSummary user={user} transactions={transactions} open={open} setTopup={setTopup} setTab={setTab} fmt={fmt} Icon={Icon} ic={ic} />}
+              {tab === "HOME" && <WalletSummary user={user} userId={myUserId} transactions={transactions} open={open} setTopup={setTopup} setTab={setTab} fmt={fmt} Icon={Icon} ic={ic} />}
               {tab === "SEND" && <SendMoneyForm sendForm={sendForm} setSend={setSend} handleSend={handleSend} txnState={txnState} StatusBar={StatusBar} users={users} searchQ={searchQ} setSearch={setSearch} />}
               {tab === "LOANS" && <LoansSection loans={loans} user={user} userId={myUserId} open={open} handleReject={handleRejectLoan} fmt={fmt} Icon={Icon} ic={ic} />}
-              {tab === "HISTORY" && <HistorySection transactions={transactions} user={user} open={open} fmt={fmt} />}
+              {tab === "HISTORY" && <HistorySection transactions={transactions} user={user} userId={myUserId} open={open} fmt={fmt} />}
               {tab === "NOTIFS" && <NotificationsSection notifications={notifications} unreadN={unreadN} auth={auth} loadAll={loadAll} Icon={Icon} ic={ic} />}
               {tab === "SETTINGS" && <SettingsSection user={user} auth={auth} loadAll={loadAll} popupsEnabled={popupsEnabled} togglePopups={togglePopups} />}
             </div>

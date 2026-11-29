@@ -458,7 +458,23 @@ export default function DashboardModals({
       )}
 
       {/* Receipt */}
-      {modal === "receipt" && modalData && (
+      {modal === "receipt" && modalData && (() => {
+        const out = userId && modalData.senderId
+          ? String(modalData.senderId) === String(userId)
+          : (modalData.senderName === user?.name || modalData.senderName === user?.username);
+        const balBefore = out ? modalData.senderBalanceBefore : modalData.receiverBalanceBefore;
+        const balAfter = out ? modalData.senderBalanceAfter : modalData.receiverBalanceAfter;
+        const hasBal = typeof balBefore === "number" && typeof balAfter === "number";
+        const rows = [
+          ["Reference ID", modalData.referenceId],
+          ["Transaction Type", modalData.type],
+          ["Sender Account", modalData.senderName || "Razorpay / Demo"],
+          ["Receiver Account", modalData.receiverName],
+          ...(hasBal ? [["Balance Before", fmt(balBefore)], ["Balance After", fmt(balAfter)]] : []),
+          ["Date & Time", new Date(modalData.createdAt).toLocaleString("en-IN")],
+          ["Transfer Note", modalData.description || "—"],
+        ];
+        return (
         <div className="modal-overlay" onClick={e => e.target === e.currentTarget && close()}>
           <div className="modal" style={{ maxWidth: 420 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
@@ -473,10 +489,10 @@ export default function DashboardModals({
               <span className={`badge badge-${modalData.status === "SUCCESS" ? "green" : "red"}`} style={{ marginTop: 6, fontWeight: 700 }}>{modalData.status}</span>
             </div>
             <div style={{ background: "#fafafa", border: "1px solid #ebebeb", borderRadius: 12, padding: "14px 18px", marginBottom: 20 }}>
-              {[["Reference ID", modalData.referenceId], ["Transaction Type", modalData.type], ["Sender Account", modalData.senderName || "Razorpay Gateway"], ["Receiver Account", modalData.receiverName], ["Date & Time", new Date(modalData.createdAt).toLocaleString("en-IN")], ["Transfer Note", modalData.description || "—"]].map(([l, v], i) => (
-                <div key={l} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: i < 5 ? "1px solid #ebebeb" : "none", fontSize: 13, gap: 12 }}>
+              {rows.map(([l, v], i) => (
+                <div key={l} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: i < rows.length - 1 ? "1px solid #ebebeb" : "none", fontSize: 13, gap: 12 }}>
                   <span style={{ color: "#888888", fontWeight: 600, flexShrink: 0 }}>{l}</span>
-                  <span style={{ color: "#171717", fontWeight: 600, textAlign: "right", wordBreak: "break-all", fontFamily: l.includes("Reference") ? "'JetBrains Mono', monospace" : "inherit" }}>{v}</span>
+                  <span style={{ color: l === "Balance After" ? "#1d4ed8" : "#171717", fontWeight: l.includes("Balance") ? 700 : 600, textAlign: "right", wordBreak: "break-all", fontFamily: (l.includes("Reference") || l.includes("Balance")) ? "'JetBrains Mono', monospace" : "inherit" }}>{v}</span>
                 </div>
               ))}
             </div>
@@ -485,7 +501,8 @@ export default function DashboardModals({
             </button>
           </div>
         </div>
-      )}
+        );
+      })()}
     </>
   );
 }

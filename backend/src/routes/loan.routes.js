@@ -407,10 +407,10 @@ router.post('/accept/:id', authMiddleware, pinLimiter, async (req, res) => {
                     throw new InsufficientFundsError('Lender funds insufficient at exact disbursement execution time.');
                 }
 
-                await User.findByIdAndUpdate(
+                const updatedBorrower = await User.findByIdAndUpdate(
                     loan.borrowerId,
                     { $inc: { bankbalance: loan.principalAmount } },
-                    { session }
+                    { new: true, session }
                 );
 
                 await Transaction.create([{
@@ -426,6 +426,10 @@ router.post('/accept/:id', authMiddleware, pinLimiter, async (req, res) => {
                     description: `Principal disbursement for Loan #${loan._id.toString().slice(-6)}`,
                     status: 'SUCCESS',
                     mode: loan.mode || lender.walletMode || 'DEMO',
+                    senderBalanceBefore: Number((updatedLender.bankbalance + loan.principalAmount).toFixed(2)),
+                    senderBalanceAfter: updatedLender.bankbalance,
+                    receiverBalanceBefore: Number((updatedBorrower.bankbalance - loan.principalAmount).toFixed(2)),
+                    receiverBalanceAfter: updatedBorrower.bankbalance,
                     referenceId: refId
                 }], { session });
 
@@ -577,10 +581,10 @@ router.post('/foreclose/:id', authMiddleware, pinLimiter, async (req, res) => {
                     throw new InsufficientFundsError('Insufficient balance at exact foreclosure execution time.');
                 }
 
-                await User.findByIdAndUpdate(
+                const updatedLender = await User.findByIdAndUpdate(
                     loan.lenderId,
                     { $inc: { bankbalance: foreclosureAmount } },
-                    { session }
+                    { new: true, session }
                 );
 
                 if (!loan.hadOverdue) {
@@ -606,6 +610,10 @@ router.post('/foreclose/:id', authMiddleware, pinLimiter, async (req, res) => {
                     description: `Full prepayment and closure of Loan #${loan._id.toString().slice(-6)} (0 closure fees)`,
                     status: 'SUCCESS',
                     mode: loan.mode || borrower.walletMode || 'DEMO',
+                    senderBalanceBefore: Number((updatedBorrower.bankbalance + foreclosureAmount).toFixed(2)),
+                    senderBalanceAfter: updatedBorrower.bankbalance,
+                    receiverBalanceBefore: Number((updatedLender.bankbalance - foreclosureAmount).toFixed(2)),
+                    receiverBalanceAfter: updatedLender.bankbalance,
                     referenceId: refId
                 }], { session });
 
