@@ -2,7 +2,7 @@ import { useState } from "react";
 import axios from "axios";
 import { API } from "../../config/api";
 
-export default function SettingsSection({ user, auth, loadAll }) {
+export default function SettingsSection({ user, auth, loadAll, popupsEnabled = true, togglePopups }) {
   const [currentPin, setCurrentPin] = useState("");
   const [newPin, setNewPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
@@ -330,6 +330,36 @@ export default function SettingsSection({ user, auth, loadAll }) {
           </form>
         )}
       </div>
+
+      {/* Live Notification Popups Preference */}
+      {togglePopups && (
+        <div className="card anim-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+          <div>
+            <h3 style={{ fontSize: 16, fontWeight: 700, color: "#0f172a", margin: "0 0 4px" }}>Live Notification Popups</h3>
+            <p style={{ fontSize: 13, color: "#64748b", margin: 0 }}>
+              Show floating alerts whenever money arrives, a loan request is received, or terms are updated. (The bell icon &amp; Alerts tab still update silently when turned off.)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => togglePopups(!popupsEnabled)}
+            style={{
+              padding: "9px 18px",
+              borderRadius: 9999,
+              border: `1.5px solid ${popupsEnabled ? "#2563eb" : "#cbd5e1"}`,
+              background: popupsEnabled ? "#eff6ff" : "#f8fafc",
+              color: popupsEnabled ? "#1d4ed8" : "#475569",
+              fontSize: 13,
+              fontWeight: 700,
+              cursor: "pointer",
+              transition: "all 0.15s ease",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {popupsEnabled ? "🔔 Popups On (Click to Turn Off)" : "🔕 Popups Off (Click to Turn On)"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

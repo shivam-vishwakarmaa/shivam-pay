@@ -72,13 +72,37 @@ export default function DashboardPage() {
 
   const [myUserId, setMyUserId] = useState("");
   const [liveToast, setLiveToast] = useState(null);
+  const [popupsEnabled, setPopupsEnabled] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("user") || "{}");
+      const key = saved?.username ? `shivampay_popups_${saved.username}` : "shivampay_popups_default";
+      const val = localStorage.getItem(key);
+      return val === null ? true : val === "true";
+    } catch {
+      return true;
+    }
+  });
+  const popupsEnabledRef = useRef(popupsEnabled);
+  useEffect(() => { popupsEnabledRef.current = popupsEnabled; }, [popupsEnabled]);
+
+  const togglePopups = useCallback((nextVal) => {
+    setPopupsEnabled(nextVal);
+    if (!nextVal) setLiveToast(null);
+    try {
+      const saved = JSON.parse(localStorage.getItem("user") || "{}");
+      const key = saved?.username ? `shivampay_popups_${saved.username}` : "shivampay_popups_default";
+      localStorage.setItem(key, String(nextVal));
+    } catch {}
+  }, []);
+
   const hasLoadedOnceRef = useRef(false);
   const knownNotifIdsRef = useRef(new Set());
   const prevBalanceRef = useRef(null);
   const inFlightRef = useRef(false);
   const toastTimerRef = useRef(null);
 
-  const showToast = useCallback((toast) => {
+  const showToast = useCallback((toast, { force = false } = {}) => {
+    if (!force && !popupsEnabledRef.current) return;
     setLiveToast(toast);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setLiveToast(null), 5000);
@@ -416,7 +440,10 @@ export default function DashboardPage() {
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 4 }}>
                   <span style={{ fontSize: 13, fontWeight: 700, color: "#93c5fd" }}>{liveToast.title}</span>
-                  <button type="button" onClick={e => { e.stopPropagation(); setLiveToast(null); }} style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: 13, padding: 0 }}>✕</button>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <button type="button" onClick={e => { e.stopPropagation(); togglePopups(false); }} title="Mute notification popups" style={{ background: "rgba(255,255,255,0.1)", border: "none", color: "#cbd5e1", cursor: "pointer", fontSize: 10.5, padding: "2px 7px", borderRadius: 9999, fontWeight: 600 }}>Mute</button>
+                    <button type="button" onClick={e => { e.stopPropagation(); setLiveToast(null); }} style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: 13, padding: 0 }}>✕</button>
+                  </div>
                 </div>
                 <div style={{ fontSize: 12.5, color: "#e2e8f0", lineHeight: 1.45 }}>{liveToast.message}</div>
               </div>
@@ -427,7 +454,7 @@ export default function DashboardPage() {
               {tab === "LOANS" && <LoansSection loans={loans} user={user} userId={myUserId} open={open} handleReject={handleRejectLoan} fmt={fmt} Icon={Icon} ic={ic} />}
               {tab === "HISTORY" && <HistorySection transactions={transactions} user={user} open={open} fmt={fmt} />}
               {tab === "NOTIFS" && <NotificationsSection notifications={notifications} unreadN={unreadN} auth={auth} loadAll={loadAll} Icon={Icon} ic={ic} />}
-              {tab === "SETTINGS" && <SettingsSection user={user} auth={auth} loadAll={loadAll} />}
+              {tab === "SETTINGS" && <SettingsSection user={user} auth={auth} loadAll={loadAll} popupsEnabled={popupsEnabled} togglePopups={togglePopups} />}
             </div>
           </main>
 
