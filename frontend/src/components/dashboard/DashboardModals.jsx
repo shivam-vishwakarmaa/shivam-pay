@@ -172,9 +172,9 @@ export default function DashboardModals({
 
   useEffect(() => {
     if (modal === "topup") {
-      setTopupTab(user?.walletMode === "REAL" ? "REAL" : "DEMO");
+      setTopupTab("DEMO");
     }
-  }, [modal, user?.walletMode]);
+  }, [modal]);
 
   useEffect(() => {
     if (modal !== "loan" || !loanForm?.partnerUsername) {
@@ -204,39 +204,29 @@ export default function DashboardModals({
               <button className="btn btn-ghost btn-sm" onClick={close} style={{ padding: 6, color: "#888888" }}><Icon d={ic.x} size={18} /></button>
             </div>
 
-            {user?.walletMode !== "REAL" && (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, background: "#f1f5f9", border: "1px solid #e2e8f0", borderRadius: 12, padding: 5, marginBottom: 16 }}>
-                <button
-                  type="button"
-                  onClick={() => setTopupTab("DEMO")}
-                  style={{ padding: "8px 10px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 700, fontSize: 12.5, background: topupTab === "DEMO" ? "#0f172a" : "transparent", color: topupTab === "DEMO" ? "#ffffff" : "#475569", transition: "all 0.15s" }}
-                >
-                  🧪 Fake Money (Test)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTopupTab("REAL")}
-                  style={{ padding: "8px 10px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 700, fontSize: 12.5, background: topupTab === "REAL" ? "#1d4ed8" : "transparent", color: topupTab === "REAL" ? "#ffffff" : "#475569", transition: "all 0.15s" }}
-                >
-                  💳 Real Money (Razorpay)
-                </button>
-              </div>
-            )}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, background: "#f1f5f9", border: "1px solid #e2e8f0", borderRadius: 12, padding: 5, marginBottom: 16 }}>
+              <button
+                type="button"
+                onClick={() => setTopupTab("DEMO")}
+                style={{ padding: "8px 10px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 700, fontSize: 12.5, background: topupTab === "DEMO" ? "#0f172a" : "transparent", color: topupTab === "DEMO" ? "#ffffff" : "#475569", transition: "all 0.15s" }}
+              >
+                🧪 Instant Test Money
+              </button>
+              <button
+                type="button"
+                onClick={() => setTopupTab("REAL")}
+                style={{ padding: "8px 10px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 700, fontSize: 12.5, background: topupTab === "REAL" ? "#1d4ed8" : "transparent", color: topupTab === "REAL" ? "#ffffff" : "#475569", transition: "all 0.15s" }}
+              >
+                💳 Razorpay Test Gateway
+              </button>
+            </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              {topupTab === "DEMO" && user?.walletMode !== "REAL" ? (
-                <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: "10px 14px", fontSize: 12.5, color: "#92400e", lineHeight: 1.5 }}>
-                  <b>Sandbox Test Mode:</b> Add free fake money to test transfers, loans &amp; negotiation. Fake money can never affect any Real Money user&apos;s wallet.
-                </div>
-              ) : user?.walletMode !== "REAL" ? (
-                <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 12, padding: "10px 14px", fontSize: 12.5, color: "#1e3a8a", lineHeight: 1.5 }}>
-                  <b>Fresh Real-Money Upgrade:</b> Completing a Razorpay deposit will <b>reset your demo balance, fake loans &amp; test history to zero</b> and switch your account permanently to Real Money Mode.
-                </div>
-              ) : (
-                <div style={{ background: "#ecfdf5", border: "1px solid #a7f3d0", borderRadius: 12, padding: "10px 14px", fontSize: 12.5, color: "#065f46", lineHeight: 1.5 }}>
-                  <b>✓ Real Money Account Active:</b> Verified Razorpay deposits credit straight to your real ledger.
-                </div>
-              )}
+              <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 12, padding: "10px 14px", fontSize: 12.5, color: "#1e3a8a", lineHeight: 1.5 }}>
+                {topupTab === "DEMO"
+                  ? <><b>Sandbox Test Mode:</b> Instantly add test rupees to demo peer transfers, Days/Weeks/Months loans, negotiation &amp; EMIs.</>
+                  : <><b>Razorpay Test Checkout (`rzp_test`):</b> Opens Razorpay&apos;s simulated checkout UI with HMAC-SHA256 verification. Zero real bank money is charged.</>}
+              </div>
 
               <div>
                 <label className="label">Deposit Amount (₹)</label>
@@ -254,24 +244,22 @@ export default function DashboardModals({
               </div>
               <StatusBar />
 
-              {topupTab === "DEMO" && user?.walletMode !== "REAL" ? (
+              {topupTab === "DEMO" ? (
                 <button className="btn btn-primary btn-lg" onClick={handleDemoTopup} disabled={txnState.s === "loading" || !topupAmt} style={{ width: "100%", borderRadius: 9999, marginTop: 2 }}>
-                  {txnState.s === "loading" ? "Adding Fake Money..." : `Add ${topupAmt ? fmt(topupAmt) : "₹0"} Fake Money →`}
+                  {txnState.s === "loading" ? "Adding Test Money..." : `Add ${topupAmt ? fmt(topupAmt) : "₹0"} Test Money →`}
                 </button>
               ) : !rzpCfg.isConfigured ? (
                 <div className="alert alert-info" style={{ fontSize: 12.5 }}>
-                  Razorpay keys are not configured yet on the backend. Use the <b>🧪 Fake Money (Test)</b> tab to test every feature right now!
+                  Razorpay test keys are not configured yet on the backend. Use <b>🧪 Instant Test Money</b> to test every feature right now!
                 </div>
               ) : (
                 <button className="btn-razor" onClick={handleTopup} disabled={txnState.s === "loading" || !topupAmt} style={{ width: "100%", borderRadius: 9999, padding: "12px 20px", fontSize: 14.5 }}>
-                  {txnState.s === "loading" ? "Initializing Gateway..." : `Pay ${topupAmt ? fmt(topupAmt) : "₹0"} via Razorpay →`}
+                  {txnState.s === "loading" ? "Initializing Razorpay Test..." : `Test Pay ${topupAmt ? fmt(topupAmt) : "₹0"} via Razorpay →`}
                 </button>
               )}
 
               <p style={{ fontSize: 11.5, color: "#64748b", textAlign: "center", margin: 0 }}>
-                {topupTab === "DEMO" && user?.walletMode !== "REAL"
-                  ? "🧪 Sandbox rupees for feature testing only — zero real money charged."
-                  : `🔒 Secured by Razorpay (${rzpCfg.isLiveKeys ? "Live Payments Active" : "Gateway Configured"}). Zero hidden fees.`}
+                🧪 Sandbox / Test Mode Active — No real bank funds are deducted.
               </p>
             </div>
           </div>

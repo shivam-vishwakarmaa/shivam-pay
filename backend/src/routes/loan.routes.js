@@ -101,28 +101,6 @@ router.post('/propose', authMiddleware, async (req, res) => {
             borrower = currentUser;
         }
 
-        const lenderMode = lender.walletMode || 'DEMO';
-        const borrowerMode = borrower.walletMode || 'DEMO';
-        if (lenderMode !== borrowerMode) {
-            const actorMode = currentUser.walletMode || 'DEMO';
-            const targetIsReal = (partnerUser.walletMode || 'DEMO') === 'REAL';
-            await Notification.create({
-                userId: partnerUser._id,
-                title: targetIsReal ? "🧪 Sandbox Loan Blocked (Real Wallet Safe)" : "💳 Real Loan Pending Upgrade",
-                message: targetIsReal
-                    ? `${currentUser.name || currentUser.username} (@${currentUser.username}) tried creating a ₹${principal} loan ${role === 'BORROWER' ? 'request' : 'offer'} in Demo/Fake Money mode. Your Real Money wallet and loans were NOT affected.`
-                    : `${currentUser.name || currentUser.username} (@${currentUser.username}) wants to set up a ₹${principal} Real Money loan. Add Real Money via Razorpay to unlock real loans.`,
-                type: "LOAN_REQUEST"
-            });
-            return res.status(400).json({
-                success: false,
-                crossModeBlocked: true,
-                message: actorMode === 'DEMO'
-                    ? `@${partnerUser.username} is using Real Money, so Demo/Fake Money loans cannot affect their real account (only a notice was sent).`
-                    : `@${partnerUser.username} is still in Demo/Sandbox mode. Real Money loans cannot be mixed with fake wallets.`
-            });
-        }
-
         // Trust System: Prior transaction check
         const priorTransaction = await Transaction.findOne({
             $or: [
@@ -218,13 +196,6 @@ router.post('/negotiate/:id', authMiddleware, async (req, res) => {
 
         const lender = await User.findById(loan.lenderId);
         const borrower = await User.findById(loan.borrowerId);
-
-        if ((lender.walletMode || 'DEMO') !== (borrower.walletMode || 'DEMO') || (loan.mode || 'DEMO') !== (lender.walletMode || 'DEMO')) {
-            return res.status(400).json({
-                success: false,
-                message: 'Cannot process this loan because wallet modes (Demo vs Real Money) no longer match.'
-            });
-        }
         const currentUser = isLender ? lender : borrower;
         const otherUser = isLender ? borrower : lender;
 
@@ -326,13 +297,6 @@ router.post('/accept/:id', authMiddleware, pinLimiter, async (req, res) => {
 
         const lender = await User.findById(loan.lenderId);
         const borrower = await User.findById(loan.borrowerId);
-
-        if ((lender.walletMode || 'DEMO') !== (borrower.walletMode || 'DEMO') || (loan.mode || 'DEMO') !== (lender.walletMode || 'DEMO')) {
-            return res.status(400).json({
-                success: false,
-                message: 'Cannot process this loan because wallet modes (Demo vs Real Money) no longer match.'
-            });
-        }
 
         // Two-step final approval:
         // 1) If the Borrower is responding to a Lender offer/counter-offer (caller is borrowerId),

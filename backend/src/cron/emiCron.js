@@ -105,9 +105,6 @@ async function runEmiDeductionEngine() {
             if (!borrower || !lender) {
                 continue;
             }
-            if ((borrower.walletMode || 'DEMO') !== (lender.walletMode || 'DEMO')) {
-                continue;
-            }
 
             const emiAmount = Number(loan.emiAmount);
             const refId = `EMI-${Date.now()}-${Math.floor(Math.random()*10000)}`;

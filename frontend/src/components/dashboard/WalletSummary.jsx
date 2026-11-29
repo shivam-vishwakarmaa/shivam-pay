@@ -13,11 +13,11 @@ export default function WalletSummary({ user, userId, transactions, open, setTop
               fontWeight: 700,
               padding: "3px 9px",
               borderRadius: 9999,
-              background: user.walletMode === "REAL" ? "rgba(16, 185, 129, 0.22)" : "rgba(251, 191, 36, 0.22)",
-              color: user.walletMode === "REAL" ? "#6ee7b7" : "#fde68a",
-              border: `1px solid ${user.walletMode === "REAL" ? "rgba(110, 231, 183, 0.4)" : "rgba(253, 230, 138, 0.4)"}`,
+              background: "rgba(56, 189, 248, 0.2)",
+              color: "#bae6fd",
+              border: "1px solid rgba(125, 211, 252, 0.4)",
             }}>
-              {user.walletMode === "REAL" ? "✓ Real Money Mode" : "🧪 Demo / Fake Money"}
+              🧪 Sandbox Test Mode
             </span>
           </div>
           <div className="stat-value" style={{ color: "#ffffff", fontSize: 32, margin: "8px 0 6px", fontFamily: "'JetBrains Mono', monospace", position: "relative", zIndex: 1 }}>
@@ -35,7 +35,7 @@ export default function WalletSummary({ user, userId, transactions, open, setTop
           </div>
           <div style={{ fontSize: 14.5, fontWeight: 700, color: "#0f172a" }}>Add Money to Wallet</div>
           <div style={{ fontSize: 12, color: "#64748b", textAlign: "center" }}>
-            {user.walletMode === "REAL" ? "Instant Top-up via Razorpay Gateway" : "Test with Fake Money or Upgrade to Real ₹"}
+            Instant Test Top-up or Razorpay Test Checkout
           </div>
         </div>
       </div>

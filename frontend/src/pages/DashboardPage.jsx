@@ -299,18 +299,14 @@ export default function DashboardPage() {
       const r = await axios.post(`${API}/razorpay/create-order`, { amount }, auth);
       const { orderId, amount: amt, currency } = r.data;
       const options = {
-        key: rzpCfg.keyId, amount: amt, currency, name: "ShivamPay Wallet", description: user.walletMode === "REAL" ? "Deposit Real Money to Account" : "Upgrade to Real Money (Resets Demo Data)",
+        key: rzpCfg.keyId, amount: amt, currency, name: "ShivamPay Wallet (Test Mode)", description: "Sandbox Wallet Top-Up via Razorpay Test",
         order_id: orderId,
         handler: async (res) => {
           setTxn({ s: "loading", m: "Verifying encrypted payment signature..." });
           try {
             const v = await axios.post(`${API}/razorpay/verify`, { razorpay_order_id: res.razorpay_order_id, razorpay_payment_id: res.razorpay_payment_id, razorpay_signature: res.razorpay_signature, amount: amt }, auth);
-            if (v.data?.upgradedFromDemo) {
-              prevBalanceRef.current = Number(v.data.newBalance || 0);
-              knownNotifIdsRef.current = new Set();
-            }
             setTxn({ s: "ok", m: v.data.message });
-            fire(); loadAll({ silent: true }); setTimeout(close, 2000);
+            fire(); loadAll({ silent: true }); setTimeout(close, 1800);
           } catch (err) { setTxn({ s: "err", m: err.response?.data?.message || "Verification failed." }); }
         },
         prefill: { name: user.name, email: user.email },
@@ -389,9 +385,6 @@ export default function DashboardPage() {
             <div style={{ fontSize: 13.5, fontWeight: 700, color: "#171717", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               {user.name || user.username}
               {user.authProvider === "google" && <span title="Verified by Google" style={{ fontSize: 10.5, background: "#d3e5ff", color: "#0761d1", padding: "1.5px 6px", borderRadius: 9999, fontWeight: 700 }}>SSO</span>}
-              <span style={{ fontSize: 10, background: user.walletMode === "REAL" ? "#d1fae5" : "#fef3c7", color: user.walletMode === "REAL" ? "#047857" : "#b45309", padding: "1.5px 7px", borderRadius: 9999, fontWeight: 700 }}>
-                {user.walletMode === "REAL" ? "REAL ₹" : "DEMO"}
-              </span>
             </div>
             <div style={{ fontSize: 11.5, color: "#888888", fontFamily: "'JetBrains Mono', monospace", marginTop: 2 }}>@{user.username}</div>
             <div style={{ fontSize: 18, fontWeight: 800, color: "#171717", marginTop: 8, fontFamily: "'JetBrains Mono', monospace" }}>{fmt(user.bankbalance)}</div>
