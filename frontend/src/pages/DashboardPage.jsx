@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import confetti from "canvas-confetti";
@@ -69,8 +69,24 @@ export default function DashboardPage() {
 
   const fire = () => confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 }, colors: ["#171717","#0070f3","#50e3c2"] });
 
-  const loadAll = useCallback(async () => {
+  const [myUserId, setMyUserId] = useState("");
+  const [liveToast, setLiveToast] = useState(null);
+  const hasLoadedOnceRef = useRef(false);
+  const knownNotifIdsRef = useRef(new Set());
+  const prevBalanceRef = useRef(null);
+  const inFlightRef = useRef(false);
+  const toastTimerRef = useRef(null);
+
+  const showToast = useCallback((toast) => {
+    setLiveToast(toast);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setLiveToast(null), 5000);
+  }, []);
+
+  const loadAll = useCallback(async ({ silent = false } = {}) => {
     if (!token) { navigate("/login"); return; }
+    if (inFlightRef.current && silent) return;
+    inFlightRef.current = true;
     try {
       const [b, u, t, l, n, r] = await Promise.allSettled([
         axios.get(`${API}/balance`, auth),
@@ -81,6 +97,12 @@ export default function DashboardPage() {
         axios.get(`${API}/razorpay/config`, auth),
       ]);
       if (b.status === "fulfilled") {
+        const nextBal = Number(b.value.data?.bankbalance || 0);
+        if (hasLoadedOnceRef.current && prevBalanceRef.current !== null && nextBal > prevBalanceRef.current) {
+          const delta = nextBal - prevBalanceRef.current;
+          showToast({ title: "💰 Balance Credited", message: `+₹${delta.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} received in your wallet!`, targetTab: "HISTORY" });
+        }
+        prevBalanceRef.current = nextBal;
         setUser(b.value.data);
         localStorage.setItem("user", JSON.stringify(b.value.data));
       } else if (b.status === "rejected" && b.reason?.response?.status === 401) {
@@ -90,14 +112,55 @@ export default function DashboardPage() {
       }
       if (u.status === "fulfilled") setUsers((u.value.data || []).filter(x => x.username !== b.value?.data?.username));
       if (t.status === "fulfilled") setTxns(t.value.data.transactions || []);
-      if (l.status === "fulfilled") setLoans(l.value.data.loans || []);
-      if (n.status === "fulfilled") setNotifs(n.value.data.notifications || []);
+      if (l.status === "fulfilled") {
+        setLoans(l.value.data.loans || []);
+        if (l.value.data.userId) setMyUserId(l.value.data.userId);
+      }
+      if (n.status === "fulfilled") {
+        const incomingNotifs = n.value.data.notifications || [];
+        if (hasLoadedOnceRef.current) {
+          const freshUnread = incomingNotifs.find(item => !item.isRead && !knownNotifIdsRef.current.has(item._id));
+          if (freshUnread) {
+            showToast({
+              title: freshUnread.title || "🔔 New Notification",
+              message: freshUnread.message,
+              targetTab: freshUnread.type === "LOAN_REQUEST" ? "LOANS" : "NOTIFS",
+            });
+          }
+        }
+        knownNotifIdsRef.current = new Set(incomingNotifs.map(item => item._id));
+        setNotifs(incomingNotifs);
+      }
       if (r.status === "fulfilled") setRzpCfg(r.value.data);
+      hasLoadedOnceRef.current = true;
     } catch (e) { console.error(e); }
-    finally { setLoading(false); }
-  }, [token, navigate]);
+    finally {
+      inFlightRef.current = false;
+      if (!silent) setLoading(false);
+    }
+  }, [token, navigate, showToast]);
 
-  useEffect(() => { loadAll(); }, [loadAll]);
+  useEffect(() => {
+    loadAll({ silent: false });
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadAll({ silent: true });
+      }
+    }, 4000);
+    const onVisibleOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        loadAll({ silent: true });
+      }
+    };
+    window.addEventListener("focus", onVisibleOrFocus);
+    document.addEventListener("visibilitychange", onVisibleOrFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onVisibleOrFocus);
+      document.removeEventListener("visibilitychange", onVisibleOrFocus);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, [loadAll]);
 
   const close = () => { setModal(null); setModalData(null); setTxn({ s: "idle", m: "" }); setPin(""); };
   const open = (name, data) => { setModal(name); setModalData(data || null); setTxn({ s: "idle", m: "" }); setPin(""); };
@@ -140,6 +203,16 @@ export default function DashboardPage() {
       setTxn({ s: "ok", m: "Loan closed cleanly — ₹0 closure fee!" });
       fire(); loadAll(); setTimeout(close, 1500);
     } catch (err) { setTxn({ s: "err", m: err.response?.data?.message || "Failed to foreclose loan." }); }
+  };
+
+  const handleRejectLoan = async (loanId) => {
+    try {
+      const res = await axios.post(`${API}/loans/reject/${loanId}`, {}, auth);
+      showToast({ title: "Loan Updated", message: res.data?.message || "Proposal updated.", targetTab: "LOANS" });
+      loadAll({ silent: true });
+    } catch (err) {
+      showToast({ title: "Could not update", message: err.response?.data?.message || "Failed to decline/cancel proposal.", targetTab: "LOANS" });
+    }
   };
 
   const handleTopup = async () => {
@@ -191,6 +264,7 @@ export default function DashboardPage() {
 
   const loanCalc = {
     total: totalPayable,
+    rate: interestPct,
     interestAmount,
     emi: emiPerInstallment,
     installments,
@@ -292,10 +366,37 @@ export default function DashboardPage() {
           </header>
 
           <main className="page-content">
+            {liveToast && (
+              <div
+                className="anim-card"
+                onClick={() => { if (liveToast.targetTab) setTab(liveToast.targetTab); setLiveToast(null); }}
+                style={{
+                  position: "fixed",
+                  top: 72,
+                  right: 20,
+                  zIndex: 90,
+                  maxWidth: 360,
+                  background: "rgba(15, 23, 42, 0.94)",
+                  backdropFilter: "blur(12px)",
+                  color: "#ffffff",
+                  border: "1px solid rgba(59, 130, 246, 0.45)",
+                  borderRadius: 14,
+                  padding: "12px 16px",
+                  boxShadow: "0 14px 36px rgba(15, 23, 42, 0.25)",
+                  cursor: "pointer",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 4 }}>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: "#93c5fd" }}>{liveToast.title}</span>
+                  <button type="button" onClick={e => { e.stopPropagation(); setLiveToast(null); }} style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: 13, padding: 0 }}>✕</button>
+                </div>
+                <div style={{ fontSize: 12.5, color: "#e2e8f0", lineHeight: 1.45 }}>{liveToast.message}</div>
+              </div>
+            )}
             <div key={tab} className="tab-enter">
               {tab === "HOME" && <WalletSummary user={user} transactions={transactions} open={open} setTopup={setTopup} setTab={setTab} fmt={fmt} Icon={Icon} ic={ic} />}
               {tab === "SEND" && <SendMoneyForm sendForm={sendForm} setSend={setSend} handleSend={handleSend} txnState={txnState} StatusBar={StatusBar} users={users} searchQ={searchQ} setSearch={setSearch} />}
-              {tab === "LOANS" && <LoansSection loans={loans} user={user} open={open} fmt={fmt} Icon={Icon} ic={ic} />}
+              {tab === "LOANS" && <LoansSection loans={loans} user={user} userId={myUserId} open={open} handleReject={handleRejectLoan} fmt={fmt} Icon={Icon} ic={ic} />}
               {tab === "HISTORY" && <HistorySection transactions={transactions} user={user} open={open} fmt={fmt} />}
               {tab === "NOTIFS" && <NotificationsSection notifications={notifications} unreadN={unreadN} auth={auth} loadAll={loadAll} Icon={Icon} ic={ic} />}
               {tab === "SETTINGS" && <SettingsSection user={user} auth={auth} loadAll={loadAll} />}
@@ -323,7 +424,7 @@ export default function DashboardPage() {
       </div>
 
       <DashboardModals
-        modal={modal} modalData={modalData} close={close} rzpCfg={rzpCfg}
+        modal={modal} modalData={modalData} close={close} rzpCfg={rzpCfg} userId={myUserId}
         topupAmt={topupAmt} setTopup={setTopup} handleTopup={handleTopup}
         handleLoan={handleLoan} handleAccept={handleAccept} handleForeclose={handleForeclose}
         loanForm={loanForm} setLoan={setLoan} loanCalc={loanCalc} pinInput={pinInput} setPin={setPin}

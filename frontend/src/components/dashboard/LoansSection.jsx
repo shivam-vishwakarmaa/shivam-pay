@@ -1,6 +1,6 @@
 import React from "react";
 
-export default function LoansSection({ loans, user, open, fmt, Icon, ic }) {
+export default function LoansSection({ loans, user, userId, open, handleReject, fmt, Icon, ic }) {
   return (
     <div style={{ maxWidth: 860, margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 20 }}>
@@ -27,18 +27,25 @@ export default function LoansSection({ loans, user, open, fmt, Icon, ic }) {
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {loans.map((loan, idx) => {
-            const isLender = loan.lenderName === user.name || loan.lenderName === user.username;
+            const isLender = userId && loan.lenderId
+              ? String(loan.lenderId) === String(userId)
+              : (loan.lenderName === user.name || loan.lenderName === user.username);
+            const didIPropose = loan.proposedBy && userId
+              ? String(loan.proposedBy) === String(userId)
+              : !isLender; // safe fallback: only lender can approve legacy rows without proposedBy
             const pct = Math.min(100, Math.round(((loan.totalPayableAmount - loan.remainingAmount) / loan.totalPayableAmount) * 100));
             const unit = loan.durationUnit || "MONTHS";
             const termVal = loan.durationValue || loan.durationMonths || 1;
             const termLabel = `${termVal} ${unit === "DAYS" ? (termVal === 1 ? "Day" : "Days") : unit === "WEEKS" ? (termVal === 1 ? "Week" : "Weeks") : (termVal === 1 ? "Month" : "Months")}`;
             const emiTitle = unit === "DAYS" ? "Maturity Due" : unit === "WEEKS" ? "Weekly EMI" : "Monthly EMI";
+            const interestAdded = Math.max(0, (loan.totalPayableAmount || 0) - (loan.principalAmount || 0));
             const sc = { 
-              PENDING: { c: "#ab570a", b: "#fff4e0", l: "⏳ Pending Acceptance" }, 
+              PENDING: { c: "#ab570a", b: "#fff4e0", l: didIPropose ? "⏳ Waiting for Approval" : "🔔 Action Needed" }, 
               ACTIVE: { c: "#0761d1", b: "#d3e5ff", l: "🟢 Active Repayment" }, 
               OVERDUE: { c: "#c50000", b: "#f7d4d6", l: "⚠️ EMI Overdue" }, 
               COMPLETED: { c: "#047857", b: "#d1fae5", l: "✓ Fully Paid" }, 
-              FORECLOSED: { c: "#047857", b: "#d1fae5", l: "✓ Early Settled" } 
+              FORECLOSED: { c: "#047857", b: "#d1fae5", l: "✓ Early Settled" },
+              REJECTED: { c: "#64748b", b: "#f1f5f9", l: "✕ Declined / Cancelled" }
             }[loan.status] || { c: "#4d4d4d", b: "#f5f5f5", l: loan.status };
 
             return (
@@ -48,6 +55,7 @@ export default function LoansSection({ loans, user, open, fmt, Icon, ic }) {
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
                       <span className="badge" style={{ background: sc.b, color: sc.c, fontWeight: 700 }}>{sc.l}</span>
                       <span className="badge" style={{ background: "#eff6ff", color: "#1d4ed8", fontWeight: 700 }}>{termLabel}</span>
+                      <span className="badge" style={{ background: "#f0fdf4", color: "#15803d", fontWeight: 700 }}>{loan.interestRate ?? 0}% Interest</span>
                       <span style={{ fontSize: 12.5, color: "#64748b", fontWeight: 500 }}>
                         {isLender ? `You are Lending to @${loan.borrowerName}` : `You Borrowed from @${loan.lenderName}`}
                       </span>
@@ -61,10 +69,15 @@ export default function LoansSection({ loans, user, open, fmt, Icon, ic }) {
                 </div>
 
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12, marginBottom: 16, background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: "12px 16px" }}>
-                  {[["Principal", fmt(loan.principalAmount)], ["Interest Rate", `${loan.interestRate}% Flat`], [emiTitle, fmt(loan.emiAmount)], ["Remaining Balance", fmt(loan.remainingAmount)]].map(([l, v]) => (
+                  {[
+                    ["Principal", fmt(loan.principalAmount)],
+                    [`Interest (${loan.interestRate ?? 0}%)`, `+${fmt(interestAdded)}`],
+                    [emiTitle, fmt(loan.emiAmount)],
+                    ["Remaining Balance", fmt(loan.remainingAmount)],
+                  ].map(([l, v]) => (
                     <div key={l}>
                       <div style={{ fontSize: 11, color: "#64748b", fontWeight: 700, textTransform: "uppercase", marginBottom: 2 }}>{l}</div>
-                      <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a", fontFamily: l.includes("Rate") ? "inherit" : "'JetBrains Mono', monospace" }}>{v}</div>
+                      <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a", fontFamily: "'JetBrains Mono', monospace" }}>{v}</div>
                     </div>
                   ))}
                 </div>
@@ -81,14 +94,34 @@ export default function LoansSection({ loans, user, open, fmt, Icon, ic }) {
                   </div>
                 )}
 
-                <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
-                  {loan.status === "PENDING" && !isLender && (
-                    <button className="btn-razor" style={{ width: "auto", borderRadius: 9999, padding: "8px 18px", fontSize: 13 }} onClick={() => open("accept", loan)}>
-                      Accept &amp; Disburse {fmt(loan.principalAmount)} →
-                    </button>
+                <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
+                  {loan.status === "PENDING" && didIPropose && (
+                    <>
+                      <span className="badge badge-amber">
+                        {isLender
+                          ? `Offer sent — waiting for @${loan.borrowerName} to accept with their PIN`
+                          : `Request sent — waiting for @${loan.lenderName} to approve with their PIN`}
+                      </span>
+                      {handleReject && (
+                        <button className="btn btn-sm btn-outline" style={{ borderColor: "#cbd5e1", color: "#64748b", fontWeight: 600 }} onClick={() => handleReject(loan._id)}>
+                          Cancel
+                        </button>
+                      )}
+                    </>
                   )}
-                  {loan.status === "PENDING" && isLender && (
-                    <span className="badge badge-amber">Waiting for @{loan.borrowerName} to accept &amp; sign PIN</span>
+                  {loan.status === "PENDING" && !didIPropose && (
+                    <>
+                      {handleReject && (
+                        <button className="btn btn-sm btn-outline" style={{ borderColor: "#fecaca", color: "#dc2626", fontWeight: 600 }} onClick={() => handleReject(loan._id)}>
+                          Decline
+                        </button>
+                      )}
+                      <button className="btn-razor" style={{ width: "auto", borderRadius: 9999, padding: "8px 18px", fontSize: 13 }} onClick={() => open("accept", loan)}>
+                        {isLender
+                          ? `Approve & Send ${fmt(loan.principalAmount)} (Your PIN) →`
+                          : `Accept & Receive ${fmt(loan.principalAmount)} →`}
+                      </button>
+                    </>
                   )}
                   {["ACTIVE","OVERDUE"].includes(loan.status) && !isLender && (
                     <button className="btn btn-sm btn-outline" style={{ borderColor: "#2563eb", color: "#1d4ed8", fontWeight: 700 }} onClick={() => open("foreclose", loan)}>
@@ -96,6 +129,7 @@ export default function LoansSection({ loans, user, open, fmt, Icon, ic }) {
                     </button>
                   )}
                   {["COMPLETED","FORECLOSED"].includes(loan.status) && <span className="badge badge-gray">Closed &amp; Settled</span>}
+                  {loan.status === "REJECTED" && <span className="badge badge-gray">Closed Without Disbursement</span>}
                 </div>
               </div>
             );

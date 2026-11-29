@@ -56,6 +56,12 @@ router.post('/propose', authMiddleware, async (req, res) => {
         if (role === 'LENDER') {
             lender = currentUser;
             borrower = partnerUser;
+            if ((lender.bankbalance || 0) < Number(principalAmount)) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Insufficient wallet balance (₹${Number(lender.bankbalance || 0).toFixed(2)}) to offer a ₹${Number(principalAmount).toFixed(2)} loan.`
+                });
+            }
         } else {
             lender = partnerUser;
             borrower = currentUser;
@@ -114,6 +120,7 @@ router.post('/propose', authMiddleware, async (req, res) => {
             lenderName: lender.name || lender.username,
             borrowerId: borrower._id,
             borrowerName: borrower.name || borrower.username,
+            proposedBy: currentUser._id,
             principalAmount: principal,
             interestRate: rate,
             durationUnit: unit,
@@ -132,7 +139,9 @@ router.post('/propose', authMiddleware, async (req, res) => {
         await Notification.create({
             userId: partnerUser._id,
             title: role === 'LENDER' ? "🤝 Loan Offer Received" : "🙏 Loan Request Received",
-            message: `${currentUser.name} has proposed a loan of ₹${principal} at ${rate}% interest over ${unitLabel} (Installment: ₹${emiAmount}).`,
+            message: role === 'LENDER'
+                ? `${currentUser.name} (@${currentUser.username}) offered to lend you ₹${principal} at ${rate}% interest for ${unitLabel} (Installment: ₹${emiAmount}). Accept with your PIN or decline in Loans & EMI.`
+                : `${currentUser.name} (@${currentUser.username}) requested to borrow ₹${principal} from you at ${rate}% interest for ${unitLabel} (Installment: ₹${emiAmount}). Approve with your PIN or decline in Loans & EMI.`,
             type: "LOAN_REQUEST"
         });
 
@@ -159,6 +168,24 @@ router.post('/accept/:id', authMiddleware, pinLimiter, async (req, res) => {
 
         if (loan.lenderId.toString() !== userId && loan.borrowerId.toString() !== userId) {
             return res.status(403).json({ success: false, message: "Forbidden: You are not authorized to accept or disburse this loan." });
+        }
+
+        // Strict Counterparty Rule: Whoever proposed/requested the loan CANNOT self-approve it.
+        // If borrower asked to borrow, ONLY the lender can approve & disburse using the lender's own PIN.
+        // If lender offered a loan, ONLY the borrower can accept using the borrower's own PIN.
+        if (loan.proposedBy) {
+            if (loan.proposedBy.toString() === userId) {
+                return res.status(403).json({
+                    success: false,
+                    message: "You cannot approve your own loan proposal. The other user must review and authorize it with their own 4-digit PIN."
+                });
+            }
+        } else if (loan.lenderId.toString() !== userId) {
+            // Safe fallback for legacy pending rows created before proposedBy existed: require lender approval
+            return res.status(403).json({
+                success: false,
+                message: "Only the lender can authorize disbursement for this pending loan."
+            });
         }
 
         const currentUser = await User.findById(userId);
@@ -236,17 +263,23 @@ router.post('/accept/:id', authMiddleware, pinLimiter, async (req, res) => {
                     referenceId: refId
                 }], { session });
 
+                const termType = loan.durationUnit === 'DAYS'
+                    ? `one-time settlement due in ${loan.durationValue || 1} day(s)`
+                    : loan.durationUnit === 'WEEKS'
+                    ? `weekly automated EMI of ₹${loan.emiAmount}`
+                    : `monthly automated EMI of ₹${loan.emiAmount} on day ${loan.deductionDayOfMonth}`;
+
                 await Notification.create([
                     {
                         userId: borrower._id,
                         title: "💰 Loan Disbursed Successfully!",
-                        message: `₹${loan.principalAmount} has been credited to your ShivamPay account from ${lender.name}. Your monthly automated EMI is ₹${loan.emiAmount}.`,
+                        message: `₹${loan.principalAmount} has been credited to your ShivamPay account from ${lender.name} (${loan.interestRate}% interest, ${termType}).`,
                         type: "LOAN_DISBURSEMENT"
                     },
                     {
                         userId: lender._id,
                         title: "🤝 Loan Activated",
-                        message: `You have disbursed ₹${loan.principalAmount} to ${borrower.name}. Monthly automated EMI of ₹${loan.emiAmount} scheduled for day ${loan.deductionDayOfMonth} of every month.`,
+                        message: `You disbursed ₹${loan.principalAmount} to ${borrower.name} at ${loan.interestRate}% interest (${termType}).`,
                         type: "LOAN_DISBURSEMENT"
                     }
                 ], { session, ordered: true });
@@ -275,23 +308,39 @@ router.post('/accept/:id', authMiddleware, pinLimiter, async (req, res) => {
     }
 });
 
-// Reject Loan Proposal
+// Reject or Cancel Pending Loan Proposal
 router.post('/reject/:id', authMiddleware, async (req, res) => {
     try {
         const userId = req.user.userId;
         const loan = await Loan.findById(req.params.id);
         if (!loan) return res.status(404).json({ success: false, message: 'Loan not found' });
-        
+
         if (loan.lenderId.toString() !== userId && loan.borrowerId.toString() !== userId) {
-            return res.status(403).json({ success: false, message: "Forbidden: You are not authorized to reject this loan proposal." });
+            return res.status(403).json({ success: false, message: "Forbidden: You are not authorized to update this loan proposal." });
         }
+        if (loan.status !== 'PENDING') {
+            return res.status(400).json({ success: false, message: 'Only pending loan proposals can be declined or cancelled.' });
+        }
+
+        const isCancelling = loan.proposedBy && loan.proposedBy.toString() === userId;
+        const otherUserId = loan.lenderId.toString() === userId ? loan.borrowerId : loan.lenderId;
 
         loan.status = 'REJECTED';
         await loan.save();
-        res.json({ success: true, message: 'Loan proposal rejected' });
+
+        await Notification.create({
+            userId: otherUserId,
+            title: isCancelling ? "🚫 Loan Proposal Cancelled" : "❌ Loan Proposal Declined",
+            message: isCancelling
+                ? `A pending loan proposal for ₹${loan.principalAmount} was cancelled by the sender.`
+                : `Your loan proposal for ₹${loan.principalAmount} was declined.`,
+            type: "LOAN_REQUEST"
+        });
+
+        res.json({ success: true, message: isCancelling ? 'Loan proposal cancelled' : 'Loan proposal declined' });
     } catch (err) {
         console.error("Loan reject error:", err);
-        res.status(500).json({ success: false, message: "Could not reject loan proposal at this time." });
+        res.status(500).json({ success: false, message: "Could not update loan proposal at this time." });
     }
 });
 

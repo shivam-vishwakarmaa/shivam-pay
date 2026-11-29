@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { API } from "../../config/api";
 export default function DashboardModals({
-  modal, modalData, close, rzpCfg, topupAmt, setTopup,
+  modal, modalData, close, rzpCfg, userId, topupAmt, setTopup,
   handleTopup, handleLoan, handleAccept, handleForeclose,
   loanForm, setLoan, loanCalc, pinInput, setPin,
   txnState, StatusBar, fmt, Icon, ic
@@ -78,16 +78,26 @@ export default function DashboardModals({
               <button className="btn btn-ghost btn-sm" onClick={close} style={{ padding: 6, color: "#888888" }}><Icon d={ic.x} size={18} /></button>
             </div>
             <form onSubmit={handleLoan} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, background: "#fafafa", border: "1px solid #ebebeb", borderRadius: 12, padding: 6 }}>
-                {["LENDER","BORROWER"].map(r => (
-                  <button key={r} type="button" onClick={() => setLoan({ ...loanForm, role: r })}
-                    style={{ padding: "9px 12px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 600, fontSize: 13, background: loanForm.role === r ? "#171717" : "transparent", color: loanForm.role === r ? "#ffffff" : "#667085", transition: "all 0.15s" }}>
-                    {r === "LENDER" ? "I am Lending Funds" : "I want to Borrow"}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, background: "#f1f5f9", border: "1px solid #e2e8f0", borderRadius: 12, padding: 5 }}>
+                {[
+                  { id: "LENDER", label: "I want to Lend (Give)" },
+                  { id: "BORROWER", label: "I want to Borrow (Ask)" },
+                ].map(r => (
+                  <button key={r.id} type="button" onClick={() => setLoan({ ...loanForm, role: r.id, interestRate: r.id === "BORROWER" ? "0" : String(loanCalc.recommendedRate || 5) })}
+                    style={{ padding: "9px 10px", borderRadius: 8, border: "none", cursor: "pointer", fontWeight: 700, fontSize: 12.5, background: loanForm.role === r.id ? "#1d4ed8" : "transparent", color: loanForm.role === r.id ? "#ffffff" : "#475569", transition: "all 0.15s" }}>
+                    {r.label}
                   </button>
                 ))}
               </div>
+
+              <div style={{ background: loanForm.role === "LENDER" ? "#eff6ff" : "#f0fdf4", border: `1px solid ${loanForm.role === "LENDER" ? "#bfdbfe" : "#bbf7d0"}`, borderRadius: 10, padding: "10px 12px", fontSize: 12, color: loanForm.role === "LENDER" ? "#1e3a8a" : "#166534", lineHeight: 1.5 }}>
+                {loanForm.role === "LENDER"
+                  ? "🤝 Lending Mode: You are offering money from your wallet. No money moves yet — the borrower must accept with their PIN first."
+                  : "🙏 Borrowing Mode: You are requesting money from a friend. Your friend receives a notification and MUST approve with THEIR 4-digit PIN before any money transfers."}
+              </div>
+
               <div>
-                <label className="label">Partner's Registered Username</label>
+                <label className="label">{loanForm.role === "LENDER" ? "Friend / Borrower's Username" : "Lender's Username (Who you're asking)"}</label>
                 <input className="input" required placeholder="e.g. alex_kumar" value={loanForm.partnerUsername} onChange={e => setLoan({ ...loanForm, partnerUsername: e.target.value })} />
               </div>
               
@@ -190,14 +200,16 @@ export default function DashboardModals({
 
                 {/* Smart Interest Rate Slider + Live Auto-EMI Recommendation */}
                 <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 14, padding: 14 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8 }}>
-                    <label className="label" style={{ margin: 0 }}>Interest Rate (%)</label>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
+                    <label className="label" style={{ margin: 0 }}>
+                      {loanForm.role === "BORROWER" ? "Optional Interest You Offer (%)" : "Interest Rate (%)"}
+                    </label>
                     <button
                       type="button"
-                      onClick={() => setLoan({ ...loanForm, interestRate: String(loanCalc.recommendedRate) })}
+                      onClick={() => setLoan({ ...loanForm, interestRate: String(loanForm.role === "BORROWER" ? 0 : loanCalc.recommendedRate) })}
                       style={{ background: "#dbeafe", color: "#1e40af", border: "none", borderRadius: 9999, padding: "3px 10px", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
                     >
-                      ✨ Use Recommended ({loanCalc.recommendedRate}%)
+                      {loanForm.role === "BORROWER" ? "✨ Set 0% Interest-Free" : `✨ Use Recommended (${loanCalc.recommendedRate}%)`}
                     </button>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
@@ -223,14 +235,14 @@ export default function DashboardModals({
                     />
                   </div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {[0, 2, 5, 10].map(r => (
+                    {(loanForm.role === "BORROWER" ? [0, 1, 2, 5] : [0, 2, 5, 10]).map(r => (
                       <button
                         key={r}
                         type="button"
                         onClick={() => setLoan({ ...loanForm, interestRate: String(r) })}
                         style={{ padding: "3px 9px", borderRadius: 9999, border: `1px solid ${Number(loanForm.interestRate) === r ? "#2563eb" : "#cbd5e1"}`, background: Number(loanForm.interestRate) === r ? "#eff6ff" : "#ffffff", color: Number(loanForm.interestRate) === r ? "#1d4ed8" : "#475569", fontSize: 11, fontWeight: 600, cursor: "pointer" }}
                       >
-                        {r === 0 ? "0% Friendly" : `${r}%`}
+                        {r === 0 ? "0% Interest-Free" : `${r}%`}
                       </button>
                     ))}
                   </div>
@@ -246,7 +258,7 @@ export default function DashboardModals({
                 ) : (
                   <div style={{ fontSize: 12, color: "#475569", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "8px 12px", fontWeight: 500 }}>
                     {loanForm.durationUnit === "DAYS"
-                      ? `⚡ Full maturity settlement auto-scheduled ${loanCalc.termVal} day(s) after acceptance.`
+                      ? `⚡ Full maturity settlement auto-scheduled ${loanCalc.termVal} day(s) after approval.`
                       : `⚡ Weekly EMI installments auto-deducted every 7 days for ${loanCalc.termVal} week(s).`}
                   </div>
                 )}
@@ -257,7 +269,7 @@ export default function DashboardModals({
                   {[
                     ["Total Payable", fmt(loanCalc.total)],
                     [loanCalc.unit === "DAYS" ? "Single Due Settlement" : loanCalc.unit === "WEEKS" ? "Weekly EMI" : "Monthly EMI", fmt(loanCalc.emi)],
-                    ["Interest Amount", `+${fmt(loanCalc.interestAmount)}`],
+                    [`Interest (${loanCalc.rate ?? 0}%)`, `+${fmt(loanCalc.interestAmount)}`],
                     [loanCalc.unit !== "MONTHS" ? "Equiv. Monthly EMI Pace" : "Repayment Schedule", loanCalc.unit !== "MONTHS" ? `${fmt(loanCalc.monthlyEquivalent)}/mo` : `${loanCalc.termVal} monthly EMIs`],
                   ].map(([l, v]) => (
                     <div key={l}>
@@ -269,48 +281,59 @@ export default function DashboardModals({
               )}
               <div>
                 <label className="label">Loan Title or Purpose (optional)</label>
-                <input className="input" placeholder="e.g. MacBook Pro acquisition" value={loanForm.remarks} onChange={e => setLoan({ ...loanForm, remarks: e.target.value })} />
+                <input className="input" placeholder="e.g. Hostel fee / Emergency split" value={loanForm.remarks} onChange={e => setLoan({ ...loanForm, remarks: e.target.value })} />
               </div>
               <StatusBar />
-              <button className="btn btn-primary btn-lg" type="submit" disabled={txnState.s === "loading"} style={{ width: "100%", borderRadius: 9999, marginTop: 4 }}>
-                {txnState.s === "loading" ? "Submitting Proposal..." : "Send Credit Agreement →"}
+              <button className="btn-razor" type="submit" disabled={txnState.s === "loading"} style={{ width: "100%", borderRadius: 9999, padding: "12px 20px", fontSize: 14.5, marginTop: 4 }}>
+                {txnState.s === "loading" ? "Submitting Proposal..." : loanForm.role === "BORROWER" ? "Send Borrow Request →" : "Send Loan Offer →"}
               </button>
             </form>
           </div>
         </div>
       )}
 
-      {/* Accept loan */}
-      {modal === "accept" && modalData && (
+      {/* Accept / Approve Loan Modal */}
+      {modal === "accept" && modalData && (() => {
+        const isApprovingLender = userId ? String(modalData.lenderId) === String(userId) : false;
+        return (
         <div className="modal-overlay" onClick={e => e.target === e.currentTarget && close()}>
           <div className="modal">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#171717" }}>Accept Loan & Receive Funds</h3>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#0f172a" }}>
+                {isApprovingLender ? "Approve & Send Loan Funds" : "Accept Loan Offer & Receive Funds"}
+              </h3>
               <button className="btn btn-ghost btn-sm" onClick={close} style={{ padding: 6, color: "#888888" }}><Icon d={ic.x} size={18} /></button>
             </div>
-            <div style={{ padding: "14px 16px", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 12, fontSize: 13.5, color: "#1e3a8a", marginBottom: 18, lineHeight: 1.55 }}>
-              ⚡ <b>{fmt(modalData.principalAmount)}</b> will be credited directly to your available bank balance.{" "}
-              {modalData.durationUnit === "DAYS"
-                ? <>Full settlement of <b>{fmt(modalData.totalPayableAmount)}</b> will auto-deduct in <b>{modalData.durationValue || 1} day(s)</b>.</>
-                : modalData.durationUnit === "WEEKS"
-                  ? <>An automated weekly EMI of <b>{fmt(modalData.emiAmount)}</b> will deduct every 7 days for <b>{modalData.durationValue} week(s)</b>.</>
-                  : <>An automated monthly EMI of <b>{fmt(modalData.emiAmount)}</b> will deduct on day {modalData.deductionDayOfMonth} of each month.</>}
+            <div style={{ padding: "14px 16px", background: isApprovingLender ? "#fff7ed" : "#eff6ff", border: `1px solid ${isApprovingLender ? "#fed7aa" : "#bfdbfe"}`, borderRadius: 12, fontSize: 13.5, color: isApprovingLender ? "#9a3412" : "#1e3a8a", marginBottom: 18, lineHeight: 1.55 }}>
+              {isApprovingLender ? (
+                <>⚠️ <b>{fmt(modalData.principalAmount)}</b> will be deducted from <b>YOUR wallet</b> and transferred to <b>@{modalData.borrowerName}</b> at <b>{modalData.interestRate ?? 0}% interest</b> (Total repayable to you: <b>{fmt(modalData.totalPayableAmount)}</b>).</>
+              ) : (
+                <>⚡ <b>{fmt(modalData.principalAmount)}</b> will be credited to your wallet from <b>@{modalData.lenderName}</b> at <b>{modalData.interestRate ?? 0}% interest</b>.{" "}
+                {modalData.durationUnit === "DAYS"
+                  ? <>Full settlement of <b>{fmt(modalData.totalPayableAmount)}</b> will auto-deduct in <b>{modalData.durationValue || 1} day(s)</b>.</>
+                  : modalData.durationUnit === "WEEKS"
+                    ? <>Weekly EMI of <b>{fmt(modalData.emiAmount)}</b> will auto-deduct every 7 days for <b>{modalData.durationValue} week(s)</b>.</>
+                    : <>Monthly EMI of <b>{fmt(modalData.emiAmount)}</b> will auto-deduct on day {modalData.deductionDayOfMonth} of each month.</>}</>
+              )}
             </div>
             <div>
-              <label className="label">Enter 4-Digit Security PIN to Authorize</label>
+              <label className="label">
+                {isApprovingLender ? "Enter YOUR 4-Digit Security PIN to Send Funds" : "Enter YOUR 4-Digit Security PIN to Accept Loan"}
+              </label>
               <input className="input" type="password" inputMode="numeric" pattern="[0-9]*" autoComplete="one-time-code" readOnly onFocus={e => e.target.removeAttribute("readonly")} maxLength={4} placeholder="••••" autoFocus style={{ width: "100%", maxWidth: 160, textAlign: "center", fontSize: 22, fontFamily: "'JetBrains Mono', monospace", letterSpacing: 10, fontWeight: 700, margin: "0 auto", display: "block" }}
                 value={pinInput} onChange={e => setPin(e.target.value.replace(/\D/g, ""))} />
             </div>
             <StatusBar />
             <div style={{ display: "flex", gap: 12, marginTop: 22 }}>
               <button type="button" className="btn btn-outline" style={{ flex: 1, borderRadius: 9999 }} onClick={close}>Cancel</button>
-              <button type="button" className="btn btn-primary" style={{ flex: 2, borderRadius: 9999 }} onClick={handleAccept} disabled={txnState.s === "loading" || pinInput.length !== 4}>
-                {txnState.s === "loading" ? "Disbursing Funds..." : "Sign PIN & Receive →"}
+              <button type="button" className="btn-razor" style={{ flex: 2, borderRadius: 9999, padding: "10px 18px" }} onClick={handleAccept} disabled={txnState.s === "loading" || pinInput.length !== 4}>
+                {txnState.s === "loading" ? "Disbursing Funds..." : isApprovingLender ? `Send ${fmt(modalData.principalAmount)} →` : `Accept & Receive →`}
               </button>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Foreclose */}
       {modal === "foreclose" && modalData && (
