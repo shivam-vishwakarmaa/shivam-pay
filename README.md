@@ -23,17 +23,19 @@ This README documents what the system actually does, how money movement is made 
 
 ## Architecture
 
+![ShivamPay Architecture Diagram](docs/architecture.png)
+
 ```
-frontend/   React 19 + Vite SPA — dashboard, send money, loans/EMI, notifications
-backend/    Node.js + Express API, MongoDB (Mongoose)
+frontend/   React 19 + Vite SPA — prismatic auth, wallet dashboard, send money, loans/EMI, alerts & settings
+backend/    Node.js + Express 5 API, MongoDB (Mongoose 9)
   src/routes/        auth, user, transaction, loan, notification, razorpay
   src/models/        User, Transaction, Loan, Notification
   src/middlewares/   JWT auth, tiered rate limiting
-  src/cron/          nightly automated EMI deduction engine (node-cron)
+  src/cron/          scheduled automated EMI deduction engine (node-cron)
   src/utils/         transactionRunner (ACID transaction helper), credit limit engine, email service
 ```
 
-Every balance a user holds lives in `User.bankbalance` inside MongoDB — there is no external ledger or bank account backing it. Real money enters the system exactly once, via a verified Razorpay payment; from there it only ever moves between users' `bankbalance` fields.
+Every balance a user holds lives in `User.bankbalance` inside MongoDB — there is no external ledger or bank account backing it. Test/sandbox funds enter via either Instant Sandbox Top-Ups (`POST /razorpay/demo-topup`) or verified Razorpay Test Checkout (`POST /razorpay/verify`); from there funds move atomically between users' `bankbalance` fields with full before/after balance snapshots.
 
 ---
 
@@ -66,28 +68,33 @@ That same exercise also caught a real pre-existing bug: `Transaction.model.js`'s
 
 ## Features
 
-**Wallet & Payments**
-- Real wallet top-ups via Razorpay (UPI, cards, net banking) with server-side HMAC-SHA256 signature verification and a Razorpay-API balance fetch — the client never dictates the credited amount.
-- Instant wallet-to-wallet transfers by username, with idempotent retry safety (see above).
+**Wallet, Transfers & Live Audit Trail**
+- **Dual Test Top-Up Options:** Instant Sandbox Test Top-Ups (`POST /razorpay/demo-topup`) plus Razorpay Test Mode Checkout (`rzp_test_...`) with server-side HMAC-SHA256 signature verification and Razorpay-API payment fetch — the client never dictates the credited amount.
+- **Instant P2P Transfers:** Wallet-to-wallet transfers by username (`POST /transaction/payment`) protected by 4-digit PIN verification and schema-enforced idempotency keys.
+- **Before/After Balance Snapshots:** Every ledger entry atomically records `senderBalanceBefore`, `senderBalanceAfter`, `receiverBalanceBefore`, and `receiverBalanceAfter`, displayed across Home Recent Activity, Transaction History, and downloadable-style Receipt modals.
+- **Live Auto-Sync & Notification Popups:** Dashboard silently refreshes every 4 seconds (and on window/tab focus) with clickable toast alerts and a per-user toggle in Settings (plus quick **Mute**) to turn popups on or off.
 
-**P2P Lending & Automated EMI**
-- Propose a loan as lender or borrower, with custom interest rate, duration, and monthly deduction day.
-- Trust-score-driven credit limits (₹1,000–₹25,000 tiers) re-evaluated at both proposal and disbursement time.
-- A nightly cron engine automatically deducts EMIs, advances or completes the loan schedule, adjusts trust scores on time/missed payment, and emails the borrower on failure.
-- Zero-fee full foreclosure at any time.
+**Flexible P2P Lending, Negotiation & Automated EMI**
+- **Days / Weeks / Months Tenures:** Propose loans as Lender or Borrower over **Days** (single maturity settlement), **Weeks** (recurring 7-day EMI), or **Months** (configurable deduction day `1`–`28`), backed by a real-time interactive EMI & recommended-interest calculator.
+- **Two-Way Counter-Offer Negotiation (`POST /loans/negotiate/:id`):** Before acceptance, either party can counter-offer revised principal, duration unit/value, or interest rate (`negotiationRound` + optional `negotiationNote`) until both sides agree.
+- **Two-Step Counterparty PIN Authorization:** Borrowers can never self-approve their own loan requests. When a borrower agrees to an offer or counter-offer (`POST /loans/accept/:id`), the lender is notified (`borrowerAgreed: true`) and **only the lender's 4-digit Security PIN** authorizes final disbursement.
+- **Trust & Credit Limits:** Trust-score-driven borrowing limits (₹1,000–₹25,000 tiers) re-evaluated at proposal, negotiation, and disbursement.
+- **Scheduled EMI Cron & ₹0 Foreclosure:** Automated `node-cron` engine deducts due installments across Day/Week/Month schedules, updates trust scores, dispatches promissory notes & insufficient-balance email alerts, and supports ₹0-fee early foreclosure (`POST /loans/foreclose/:id`).
 
-**Security**
-- Bcrypt-hashed passwords and 4-digit security PINs (10 salt rounds).
-- Real Google OAuth 2.0 via server-side ID token verification.
+**Security & Experience**
+- Bcrypt-hashed passwords and 4-digit security PINs (10 salt rounds), plus autofill-hardened PIN inputs (`autoComplete="one-time-code"`).
+- **Wallet Screen Lock:** One-click privacy lock overlay (`ScreenLockModal`) requiring your 4-digit PIN (`POST /auth/verify-pin`) without signing out.
+- Real Google OAuth 2.0 via server-side ID token verification and Email OTP password/PIN recovery.
 - Tiered rate limiting: auth (50/15min), payments (100/15min), PIN attempts (15/15min lockout).
 - Fail-fast startup: the process refuses to boot without `JWT_SECRET` and `MONGODB_URI`.
+- Responsive frosted-glass mobile auth views and custom animated `PrismaticFlutedBg` canvas on `/`, `/login`, and `/register`.
 
 ---
 
 ## Tech Stack
 
-- **Frontend:** React 19, Vite, `@react-oauth/google`, Razorpay Checkout SDK, Axios
-- **Backend:** Node.js, Express 5, MongoDB + Mongoose 9, `google-auth-library`, `bcrypt`, `express-rate-limit`, `node-cron`, `nodemailer`, `jsonwebtoken`, `zod`
+- **Frontend:** React 19, Vite 7, React Router 7, Tailwind CSS v4, `@react-oauth/google`, Razorpay Checkout SDK, Axios, `lucide-react`, `canvas-confetti`
+- **Backend:** Node.js, Express 5, MongoDB + Mongoose 9, `google-auth-library`, `bcrypt`, `express-rate-limit`, `node-cron`, `nodemailer`, `jsonwebtoken`, `razorpay`, `zod`
 
 ---
 
@@ -128,7 +135,7 @@ Visit `http://localhost:5173`. If `MONGODB_URI` is unreachable and `NODE_ENV` is
 | `MONGODB_URI` | Yes | Process exits on boot if missing. Atlas free tier (M0) works and is a replica set out of the box. |
 | `JWT_SECRET` | Yes | Process exits on boot if missing. |
 | `GOOGLE_CLIENT_ID` | For Google Sign-In | |
-| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | For real payments | Without these, top-ups are disabled with a clear 503, not a broken UI. |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | For Razorpay Checkout (`rzp_test_...`) | Without these, Razorpay checkout returns 503 while Instant Test Money (`/razorpay/demo-topup`) keeps working. |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | For real email delivery | Without these, OTPs log to the server console and EMI/loan emails go to a disposable Ethereal test inbox — nothing reaches real users. |
 | `PORT` | No | Defaults to 3000. |
 | `NODE_ENV` | Recommended | Set to `production` on any real deployment — disables the in-memory DB fallback and the `/loans/trigger-cron` manual test endpoint. |
@@ -149,9 +156,10 @@ All routes are mounted under `/pytm`.
 | Area | Routes |
 |---|---|
 | Auth | `POST /register/enter`, `PUT /login/enter`, `POST /auth/google-login`, `POST /auth/verify-pin`, `GET /auth/verify-session`, OTP-based password/PIN reset, `POST /auth/change-pin` |
-| Wallet | `GET /razorpay/config`, `POST /razorpay/create-order`, `POST /razorpay/verify` |
+| Users | `GET /balance`, `GET /allusers`, `GET /users/:username/trust-summary` |
+| Wallet | `GET /razorpay/config`, `POST /razorpay/demo-topup`, `POST /razorpay/create-order`, `POST /razorpay/verify` |
 | Transfers | `POST /transaction/payment`, `GET /transaction/history` |
-| Loans | `GET /loans/my-loans`, `POST /loans/propose`, `POST /loans/accept/:id`, `POST /loans/reject/:id`, `POST /loans/foreclose/:id` |
+| Loans | `GET /loans/my-loans`, `POST /loans/propose`, `POST /loans/negotiate/:id`, `POST /loans/accept/:id`, `POST /loans/reject/:id`, `POST /loans/foreclose/:id` |
 | Notifications | `GET/PUT` under `/notifications` |
 | Ops | `GET /health` |
 
